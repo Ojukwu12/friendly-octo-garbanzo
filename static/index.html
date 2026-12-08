@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#78350f" />
+  <title>WoodStock Inventory</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Initial Setup Screen (shown only if no admin exists yet) -->
+  <section id="setup-view" class="auth-wrap hidden">
+    <div class="auth-card">
+      <div class="brand-row">
+        <img src="/static/icon.svg" alt="WoodStock" />
+        <div>
+          <h1>WoodStock Setup</h1>
+          <p class="brand-sub">Create your Super Admin login (one-time)</p>
+        </div>
+      </div>
+      <div id="setup-error" class="alert-error hidden"></div>
+      <form id="setup-form">
+        <div class="field">
+          <label for="setup-username">Username</label>
+          <input id="setup-username" type="text" value="admin" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="setup-password">Password / PIN (min 4 chars)</label>
+          <div class="password-row">
+            <input id="setup-password" type="password" minlength="4" autocomplete="new-password" required />
+            <button type="button" class="password-toggle" data-toggle-pass="setup-password">Show</button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Save & Enter Dashboard</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Login Screen -->
+  <section id="login-view" class="auth-wrap hidden">
+    <div class="auth-card">
+      <div class="brand-row">
+        <img src="/static/icon.svg" alt="WoodStock" />
+        <div>
+          <h1>WoodStock</h1>
+          <p class="brand-sub">Super Admin Sign In</p>
+        </div>
+      </div>
+      <div id="login-error" class="alert-error hidden"></div>
+      <form id="login-form">
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input id="login-username" type="text" value="admin" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password / PIN</label>
+          <div class="password-row">
+            <input id="login-password" type="password" autocomplete="current-password" required />
+            <button type="button" class="password-toggle" data-toggle-pass="login-password">Show</button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Sign In</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main Dashboard -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-brand">
+          <img src="/static/icon.svg" alt="WoodStock" />
+          <span class="topbar-title">WoodStock</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-activity" class="btn btn-secondary btn-sm" type="button">History</button>
+          <button id="btn-settings" class="btn btn-secondary btn-sm" type="button">Settings</button>
+          <button id="btn-logout" class="btn btn-secondary btn-sm" type="button">Logout</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="stats-strip">
+        <div class="stat-box" id="stat-categories">
+          <div class="stat-label">Categories</div>
+          <div class="stat-val" id="val-categories">0</div>
+        </div>
+        <div class="stat-box" id="stat-items">
+          <div class="stat-label">Items</div>
+          <div class="stat-val" id="val-items">0</div>
+        </div>
+        <div class="stat-box" id="stat-low">
+          <div class="stat-label">Low Stock</div>
+          <div class="stat-val" id="val-low">0</div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <input id="search-input" class="search-input" type="text" placeholder="Search MDF, 14mm, nails, paint..." />
+        <button id="btn-add-category" class="btn btn-primary btn-sm" type="button">+ Category</button>
+      </div>
+
+      <div id="category-chips" class="chips-row"></div>
+      <div id="cards-grid" class="cards-grid"></div>
+    </main>
+  </div>
+
+  <!-- Modal Backdrop -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-panel" class="modal-panel"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

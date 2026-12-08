@@ -1,0 +1,33 @@
+# WoodStock Inventory
+
+Fast, lightweight, mobile-first PWA inventory tracker built with **FastAPI**, **PostgreSQL**, and **Web Push** notifications for a wood & hardware merchant.
+
+## Features
+- **Pre-seeded wood catalog:** MDF (`14mm`, `8mm`, `2mm`), Blockboard (`14mm`), HDF (`14mm`, `7mm`, `2mm`), UV (`14mm`), Marine (`14mm`), Bintangore (`13mm`, `7mm`, `3mm`, `1.8mm`).
+- **Extensible:** Add new categories anytime (e.g., Nails, Wood Paint, Gum) with custom units (`sheets`, `kg`, `litres`, `tins`, `pcs`).
+- **Dual stock updates:** Adjust by `+/-` amount or set an exact physical count, with optional notes and full movement history.
+- **Super Admin security:** No public signup; stateless JWT stored in an `HttpOnly` cookie with login rate-limiting.
+- **Web Push notifications:** Individual toggles for **Low Stock**, **Stock Updates**, and **Daily Summary** (`Africa/Lagos`).
+
+## Deploy to Railway
+1. Create a new Railway project and add a **PostgreSQL** service.
+2. Deploy this repository as a Python web service.
+3. Link the PostgreSQL service so `DATABASE_URL` is injected automatically.
+4. *(Recommended)* Set environment variables:
+   - `JWT_SECRET` (any long random string)
+   - `ADMIN_USERNAME` (default: `admin`)
+   - `ADMIN_PASSWORD` (optional—if omitted, complete the one-time Setup screen on first visit)
+5. Open your Railway HTTPS URL on your phone, sign in, and tap **Settings → Enable on This Device** for Web Push alerts.
+
+## Local Development
+```bash
+python -m venv .venv
+.venv/Scripts/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+## Run Tests
+```bash
+pytest
+```
