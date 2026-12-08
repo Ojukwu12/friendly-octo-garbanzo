@@ -14,11 +14,19 @@ def _create_engine(database_url: str):
     connect_args = {}
     if database_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
-    return create_engine(
-        database_url,
-        pool_pre_ping=True,
-        connect_args=connect_args,
-    )
+    try:
+        return create_engine(
+            database_url,
+            pool_pre_ping=True,
+            connect_args=connect_args,
+        )
+    except Exception as exc:
+        scheme = database_url.split("://", 1)[0] if "://" in database_url else "<no-scheme>"
+        raise RuntimeError(
+            f"Invalid DATABASE_URL (scheme={scheme!r}, len={len(database_url)}). "
+            "Check Railway Variables: make sure DATABASE_URL is a valid Postgres connection string "
+            "with no extra quotes or unresolved ${{...}}."
+        ) from exc
 
 
 settings = get_settings()

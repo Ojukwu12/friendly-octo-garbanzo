@@ -1,4 +1,7 @@
 from functools import lru_cache
+import os
+from urllib.parse import quote_plus
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -29,14 +32,36 @@ class Settings(BaseSettings):
     @field_validator("database_url", mode="before")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
-        """Ensure PostgreSQL URLs use the psycopg3 driver for SQLAlchemy."""
-        if not value:
-            return value
-        if value.startswith("postgres://"):
-            return "postgresql+psycopg://" + value[len("postgres://") :]
-        if value.startswith("postgresql://") and "+psycopg" not in value:
-            return "postgresql+psycopg://" + value[len("postgresql://") :]
-        return value
+        """Clean and normalize DATABASE_URL to use psycopg3 for PostgreSQL."""
+        cleaned = (value or "").strip().strip('"').strip("'").strip()
+        if cleaned.startswith("DATABASE_URL="):
+            cleaned = cleaned[len("DATABASE_URL=") :].strip().strip('"').strip("'").strip()
+
+        if not cleaned:
+            pghost = os.getenv("PGHOST", "").strip()
+            pguser = os.getenv("PGUSER", "").strip()
+            pgpass = os.getenv("PGPASSWORD", "").strip()
+            pgdb = os.getenv("PGDATABASE", "").strip()
+            pgport = os.getenv("PGPORT", "5432").strip() or "5432"
+            if pghost and pguser and pgdb:
+                auth = f"{quote_plus(pguser)}:{quote_plus(pgpass)}" if pgpass else quote_plus(pguser)
+                return f"postgresql+psycopg://{auth}@{pghost}:{pgport}/{pgdb}"
+            raise ValueError(
+                "DATABASE_URL is empty. In Railway, go to your web service Variables tab -> "
+                "New Variable -> Add Reference -> select your Postgres service's DATABASE_URL."
+            )
+
+        if "${{" in cleaned:
+            raise ValueError(
+                "DATABASE_URL contains an unresolved Railway reference (${{...}}). "
+                "Delete it and re-add it via Railway's 'Add Reference' dropdown so the Postgres service name matches."
+            )
+
+        if cleaned.startswith("postgres://"):
+            return "postgresql+psycopg://" + cleaned[len("postgres://") :]
+        if cleaned.startswith("postgresql://") and "+psycopg" not in cleaned:
+            return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+        return cleaned
 
 
 @lru_cache

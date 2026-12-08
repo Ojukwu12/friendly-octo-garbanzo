@@ -216,3 +216,18 @@ def test_pwa_and_health_endpoints(clean_db: TestClient):
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/icon.svg").status_code == 200
 
+
+def test_database_url_normalization():
+    from app.config import Settings
+
+    assert Settings(database_url="postgres://u:p@host:5432/db").database_url == "postgresql+psycopg://u:p@host:5432/db"
+    assert Settings(database_url=' "postgresql://u:p@host:5432/db" ').database_url == "postgresql+psycopg://u:p@host:5432/db"
+    assert Settings(database_url="DATABASE_URL=postgresql://u:p@host:5432/db").database_url == "postgresql+psycopg://u:p@host:5432/db"
+
+    with pytest.raises(ValueError, match="unresolved Railway reference"):
+        Settings(database_url="${{Postgres.DATABASE_URL}}")
+
+    with pytest.raises(ValueError, match="DATABASE_URL is empty"):
+        Settings(database_url="   ")
+
+
