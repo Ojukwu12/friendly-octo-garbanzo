@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,13 @@ def generate_vapid_keypair() -> tuple[str, str]:
         encryption_algorithm=serialization.NoEncryption(),
     ).decode("utf-8")
     return _b64url_encode(public_bytes), private_pem
+
+
+def _prepare_vapid_private_key(private_key: str) -> Vapid | str:
+    normalized_key = private_key.replace("\\n", "\n").strip()
+    if normalized_key.startswith("-----BEGIN "):
+        return Vapid.from_pem(normalized_key.encode("utf-8"))
+    return normalized_key
 
 
 def get_vapid_keys(db: Session) -> tuple[str, str, str]:
@@ -86,6 +94,7 @@ def send_push_to_all(db: Session, title: str, body: str, tag: str = "woodstock",
         return 0
 
     _, private_key, subject = get_vapid_keys(db)
+    vapid_key = _prepare_vapid_private_key(private_key)
     payload = json.dumps({"title": title, "body": body, "tag": tag, "url": url})
     sent_count = 0
     expired_ids: list[int] = []
@@ -98,7 +107,7 @@ def send_push_to_all(db: Session, title: str, body: str, tag: str = "woodstock",
                     "keys": {"p256dh": sub.p256dh, "auth": sub.auth},
                 },
                 data=payload,
-                vapid_private_key=private_key,
+                vapid_private_key=vapid_key,
                 vapid_claims={"sub": subject},
                 ttl=3600,
             )

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 import pytest
+from py_vapid import Vapid01
 
 _TMP_DB = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _TMP_DB.close()
@@ -17,6 +18,7 @@ from app.auth import _FAILED_ATTEMPTS, reset_cached_jwt_secret
 from app.config import get_settings
 from app.database import Base, engine
 from app.main import app
+from app.push import _prepare_vapid_private_key, generate_vapid_keypair
 
 
 @pytest.fixture(autouse=True)
@@ -178,6 +180,11 @@ def test_push_notification_toggles_and_delivery(clean_db: TestClient):
     assert sub_res.status_code == 200
     assert sub_res.json()["subscription_count"] == 1
 
+    with patch("app.push.webpush") as mock_webpush:
+        test_delivery = client.post("/api/push/test")
+    assert test_delivery.json() == {"sent": 1, "subscription_count": 1}
+    assert isinstance(mock_webpush.call_args.kwargs["vapid_private_key"], Vapid01)
+
     with patch("app.push.webpush", side_effect=RuntimeError("push endpoint unavailable")):
         failed_delivery = client.post("/api/push/test")
     assert failed_delivery.json() == {"sent": 0, "subscription_count": 1}
@@ -209,6 +216,14 @@ def test_push_notification_toggles_and_delivery(clean_db: TestClient):
         assert summary.status_code == 200
         assert summary.json()["sent"] is True
         assert mock_webpush.call_count == 1
+
+
+def test_vapid_private_pem_with_escaped_newlines_is_prepared():
+    _, private_pem = generate_vapid_keypair()
+
+    prepared = _prepare_vapid_private_key(private_pem.replace("\n", r"\n"))
+
+    assert isinstance(prepared, Vapid01)
 
 
 def test_pwa_and_health_endpoints(clean_db: TestClient):
