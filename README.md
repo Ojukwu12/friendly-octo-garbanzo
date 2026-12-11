@@ -5,7 +5,7 @@ Fast, lightweight, mobile-first PWA inventory tracker built with **FastAPI**, **
 ## Features
 - **Pre-seeded wood catalog:** MDF (`14mm`, `8mm`, `2mm`), Blockboard (`14mm`), HDF (`14mm`, `7mm`, `2mm`), UV (`14mm`), Marine (`14mm`), Bintangore (`13mm`, `7mm`, `3mm`, `1.8mm`).
 - **Extensible:** Add new categories anytime (e.g., Nails, Wood Paint, Gum) with custom units (`sheets`, `kg`, `litres`, `tins`, `pcs`).
-- **Dual stock updates:** Adjust by `+/-` amount or set an exact physical count, with optional notes and full movement history.
+- **Stock updates:** Adjust by `+/-` amount, with optional notes and full movement history.
 - **Super Admin security:** No public signup; stateless JWT stored in an `HttpOnly` cookie with login rate-limiting.
 - **Web Push notifications:** Individual toggles for **Low Stock**, **Stock Updates**, and **Daily Summary** (`Africa/Lagos`).
 
@@ -18,6 +18,7 @@ Fast, lightweight, mobile-first PWA inventory tracker built with **FastAPI**, **
    - `ADMIN_USERNAME` (default: `admin`)
    - `ADMIN_PASSWORD` (optional—if omitted, complete the one-time Setup screen on first visit)
 5. Open your Railway HTTPS URL on your phone, sign in, and tap **Settings → Enable on This Device** for Web Push alerts.
+6. For automatic updates, connect the Railway service to this repository's `main` branch and enable automatic deployments. If a pushed commit does not appear in Railway's deployment list, deploy the latest commit from the Railway service.
 
 ## Local Development
 ```bash

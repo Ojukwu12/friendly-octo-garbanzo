@@ -64,7 +64,9 @@ async function api(path, options = {}) {
     throw new Error((data && data.detail) || "Session expired. Please sign in.");
   }
   if (!res.ok) {
-    throw new Error((data && data.detail) || `Request failed (${res.status})`);
+    const method = (options.method || "GET").toUpperCase();
+    const detail = (data && data.detail) || `Request failed (${res.status})`;
+    throw new Error(`${detail} [${method} ${path}]`);
   }
   return data;
 }
@@ -134,7 +136,13 @@ document.addEventListener("click", (e) => {
 /* ---------------- Auth ---------------- */
 async function initAuth() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    if (hadController) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), { once: true });
+    }
+    navigator.serviceWorker.register("/sw.js").then((registration) => registration.update()).catch((err) => {
+      console.warn("Service worker registration/update failed:", err);
+    });
   }
   const status = await api("/api/auth/status");
   if (status.needs_setup) {
@@ -937,21 +945,29 @@ $("btn-settings").addEventListener("click", async () => {
 
     if ($("btn-push-test")) {
       $("btn-push-test").addEventListener("click", async () => {
-        const res = await api("/api/push/test", { method: "POST" });
-        if (res.sent > 0) {
-          showToast(`Sent to ${res.sent} device(s)`);
-        } else if (res.subscription_count === 0) {
-          showToast("No devices are registered. Enable notifications on this device.");
-        } else {
-          showToast(`Could not deliver to ${res.subscription_count} registered device(s). Check server logs.`);
+        try {
+          const res = await api("/api/push/test", { method: "POST" });
+          if (res.sent > 0) {
+            showToast(`Sent to ${res.sent} device(s)`);
+          } else if (res.subscription_count === 0) {
+            showToast("No devices are registered. Enable notifications on this device.");
+          } else {
+            showToast(`Could not deliver to ${res.subscription_count} registered device(s). Check server logs.`);
+          }
+        } catch (err) {
+          showToast(`Test push failed: ${err.message}`);
         }
       });
     }
 
     if ($("btn-push-summary")) {
       $("btn-push-summary").addEventListener("click", async () => {
-        const res = await api("/api/push/daily-summary-now", { method: "POST" });
-        showToast(`Summary sent (${res.updates_today} updates today)`);
+        try {
+          const res = await api("/api/push/daily-summary-now", { method: "POST" });
+          showToast(`Summary sent (${res.updates_today} updates today)`);
+        } catch (err) {
+          showToast(`Summary failed: ${err.message}`);
+        }
       });
     }
 

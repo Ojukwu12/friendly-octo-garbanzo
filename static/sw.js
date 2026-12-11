@@ -1,4 +1,4 @@
-const CACHE_NAME = "woodstock-shell-v1";
+const CACHE_NAME = "woodstock-shell-v2";
 const SHELL_ASSETS = [
   "/static/styles.css",
   "/static/app.js",
@@ -27,7 +27,20 @@ self.addEventListener("fetch", (event) => {
   }
   if (SHELL_ASSETS.includes(url.pathname)) {
     event.respondWith(
-      caches.match(event.request).then((cached) => cached || fetch(event.request))
+      fetch(event.request).then((response) => {
+        if (response.ok) {
+          return caches.open(CACHE_NAME)
+            .then((cache) => cache.put(event.request, response.clone()))
+            .catch((err) => console.warn("Failed to cache app shell asset:", err))
+            .then(() => response);
+        }
+        return response;
+      }).catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          throw new Error(`No cached response available for ${url.pathname}`);
+        })
+      )
     );
   }
 });
