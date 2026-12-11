@@ -7,31 +7,204 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
-const TUTORIAL_STORAGE_KEY = "woodstock-tutorial-completed-v1";
+const TUTORIAL_STORAGE_KEY = "woodstock-tutorial-completed-v2";
+const tutorial = {
+  active: false,
+  index: 0,
+  surface: null,
+  itemId: null,
+  previousSearch: "",
+  previousFilter: "all",
+  navigating: false,
+  transitioning: false,
+  previewOpen: false,
+  settingsSnapshot: null,
+  scrollTarget: null,
+  previousScrollMarginTop: ""
+};
 const tutorialSteps = [
   {
-    title: "Your stock at a glance",
-    description: "The dashboard counts your categories and items, and shows how many items are at or below their low-stock alert."
+    title: "Welcome to your interactive tour",
+    description: "We'll move through the real inventory screens together. Try the controls and sample values; tour mode blocks saving, changing settings, and deleting data.",
+    surface: "dashboard",
+    selector: null,
+    primaryLabel: "Start the tour"
   },
   {
-    title: "Find what you need",
-    description: "Search by category or item name. Use All, Low Stock, or a category chip to narrow the list."
+    title: "Your inventory dashboard",
+    description: "These totals update as stock changes. Category cards group products, and each item row opens its stock controls and history.",
+    surface: "dashboard",
+    selector: ".stats-strip"
   },
   {
-    title: "Update quantities",
-    description: "Tap a stock item, choose Remove or Add, enter a quantity, and save. The preview shows the new total; notes and recent movements help explain each change."
+    title: "Search your inventory",
+    description: "Search by category or item name. The tour restores your original search when you finish.",
+    surface: "dashboard",
+    selector: "#search-input"
   },
   {
-    title: "Add stock to the catalog",
-    description: "Use + Category to create a product group and its unit. Use + Add on a category card to add a size or variation and set its low-stock alert."
+    title: "Filter the list",
+    description: "Use All, Low Stock, or a category chip to narrow the dashboard.",
+    surface: "dashboard",
+    selector: "#category-chips"
   },
   {
-    title: "History and notifications",
-    description: "History shows recent changes across the inventory. Settings lets you enable device notifications, choose alert types, set the daily summary time, send a test or summary, and update your admin login."
+    title: "Open a stock item",
+    description: "Open this item to explore stock adjustments, the live total preview, item settings, and its movement history. No change is saved during this tour.",
+    surface: "dashboard",
+    selector: "#cards-grid .item-row[data-item-id]",
+    action: "open-item",
+    actionLabel: "Open highlighted item",
+    requiresItem: true
   },
   {
-    title: "Edit or delete safely",
-    description: "Open an item to edit its name or low-stock threshold. To delete an item, or a whole category with all its items, press and hold it or its category title, then confirm."
+    title: "Choose what happened",
+    description: "Choose Remove for a sale or Add for incoming stock. You can try either direction; it only changes the unsaved preview.",
+    surface: "item",
+    selector: "#stock-direction-controls",
+    requiresItem: true
+  },
+  {
+    title: "Enter a quantity",
+    description: "Enter a number or use a quick amount chip. Try the sample amount to see the next step update.",
+    surface: "item",
+    selector: "#stock-quantity-controls",
+    demo: "quantity",
+    requiresItem: true
+  },
+  {
+    title: "Preview before saving",
+    description: "The calculated total appears here. Normally Save Stock Update records it and adds a movement to history; tour mode prevents that submission.",
+    surface: "item",
+    selector: "#stock-preview",
+    requiresItem: true
+  },
+  {
+    title: "Add a note to a stock change",
+    description: "Notes such as Sale, Restock, or Damaged explain why the quantity changed. Try a sample note; it will not be saved.",
+    surface: "item",
+    selector: "#stock-note",
+    demo: "note",
+    requiresItem: true
+  },
+  {
+    title: "Review this item's history",
+    description: "Recent updates for this item appear here with quantities, dates, and notes.",
+    surface: "item",
+    selector: "#item-history",
+    requiresItem: true
+  },
+  {
+    title: "Open item settings",
+    description: "Edit a variation's name or low-stock threshold from its stock screen.",
+    surface: "item",
+    selector: "#btn-toggle-edit",
+    action: "toggle-item-edit",
+    actionLabel: "Open item settings",
+    requiresItem: true
+  },
+  {
+    title: "Edit a name or threshold",
+    description: "The threshold controls when this item is marked low-stock. Try the sample values, but do not submit; tour mode blocks form changes.",
+    surface: "item",
+    selector: "#edit-item-form",
+    demo: "item-edit",
+    requiresItem: true
+  },
+  {
+    title: "Create a category",
+    description: "Open the category form to see where you enter a product group and its unit. This is a safe preview; it will not create anything.",
+    surface: "dashboard",
+    selector: "#btn-add-category",
+    action: "open-category",
+    actionLabel: "Open category form"
+  },
+  {
+    title: "Name the category and its unit",
+    description: "A category groups related products, and the unit is used throughout its stock quantities. Use the sample values or type your own; do not submit the form.",
+    surface: "category",
+    selector: "#cat-name",
+    demo: "category"
+  },
+  {
+    title: "Add a size or variation",
+    description: "Items belong to a category. Each one has a name, starting quantity, and low-stock threshold. These sample values are not saved.",
+    surface: "item-create",
+    selector: "#new-item-details",
+    demo: "item",
+    requiresCategory: true
+  },
+  {
+    title: "Open inventory-wide history",
+    description: "This view combines recent stock movements across all items. Open it to see the actual history screen.",
+    surface: "dashboard",
+    selector: "#btn-activity",
+    action: "open-history",
+    actionLabel: "Open update history"
+  },
+  {
+    title: "Recent stock movements",
+    description: "History helps you audit what changed and when. It is read-only; close the tour to return to your dashboard.",
+    surface: "history",
+    selector: "#global-history"
+  },
+  {
+    title: "Open notification settings",
+    description: "Settings includes push subscriptions, low-stock alert choices, daily summaries, and administrator credentials. Open it to explore.",
+    surface: "dashboard",
+    selector: "#btn-settings",
+    action: "open-settings",
+    actionLabel: "Open settings"
+  },
+  {
+    title: "Low-stock and push alerts",
+    description: "Choose whether to receive alerts when stock is low. Settings controls are protected from changes while the tour is active.",
+    surface: "settings",
+    selector: "#settings-tour-copy"
+  },
+  {
+    title: "Manage device notifications",
+    description: "Enable or disable push for this device, send a test, or request a summary. These buttons are shown for orientation; tour mode blocks their actions.",
+    surface: "settings",
+    selector: "#push-tour-actions"
+  },
+  {
+    title: "Choose a daily summary time",
+    description: "The daily summary can be scheduled here. Try the sample time, but don't press Save Time; tour mode never saves it.",
+    surface: "settings",
+    selector: "#daily-time",
+    demo: "time"
+  },
+  {
+    title: "Administrator credentials",
+    description: "The credentials section is where an administrator can update the login username or password. We won't edit or submit credentials here.",
+    surface: "settings",
+    selector: "#credentials-tour-heading"
+  },
+  {
+    title: "Preview item deletion",
+    description: "Normally, press and hold an item to review its delete confirmation. Hold the highlighted row or use the preview button; deleting is disabled in this tour.",
+    surface: "dashboard",
+    selector: "#cards-grid [data-delete-item]",
+    previewDelete: "item",
+    actionLabel: "Preview safe confirmation",
+    requiresItem: true
+  },
+  {
+    title: "Preview category deletion",
+    description: "Press and hold a category title to review deleting that category and its items. Try the safe preview; nothing will be removed.",
+    surface: "dashboard",
+    selector: "#cards-grid [data-delete-category]",
+    previewDelete: "category",
+    actionLabel: "Preview safe confirmation",
+    requiresCategory: true
+  },
+  {
+    title: "You're ready to get started",
+    description: "You've explored the dashboard, stock updates, item and category creation, history, settings, and safe deletion previews. Your inventory was not changed.",
+    surface: "dashboard",
+    selector: null,
+    primaryLabel: "Finish tour"
   }
 ];
 
@@ -123,68 +296,387 @@ function hasCompletedTutorial() {
   }
 }
 
-function completeTutorial() {
+function finishTutorial() {
   try {
     localStorage.setItem(TUTORIAL_STORAGE_KEY, "true");
   } catch (err) {
     console.warn("Could not save tutorial progress:", err);
   }
+  tutorial.active = false;
+  tutorial.previewOpen = false;
+  tutorial.transitioning = false;
+  tutorial.navigating = false;
+  tutorial.settingsSnapshot = null;
+  if (tutorial.scrollTarget) {
+    tutorial.scrollTarget.style.scrollMarginTop = tutorial.previousScrollMarginTop;
+    tutorial.scrollTarget = null;
+  }
+  const search = tutorial.previousSearch;
+  const filter = tutorial.previousFilter;
+  $("tutorial-overlay")?.remove();
   closeModal();
+  state.search = search;
+  state.filter = filter;
+  $("search-input").value = search;
+  renderDashboard();
 }
 
-function renderTutorialStep(stepIndex) {
+function waitForTutorialElement(selector, timeout = 5000) {
+  const startedAt = Date.now();
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      if (!tutorial.active) return reject(new Error("Tutorial ended before the screen loaded."));
+      const element = document.querySelector(selector);
+      if (element) return resolve(element);
+      if (Date.now() - startedAt >= timeout) {
+        return reject(new Error(`Tutorial could not find ${selector}.`));
+      }
+      setTimeout(check, 50);
+    };
+    check();
+  });
+}
+
+function scrollTutorialTargetIntoView(target) {
+  if (tutorial.scrollTarget && tutorial.scrollTarget !== target) {
+    tutorial.scrollTarget.style.scrollMarginTop = tutorial.previousScrollMarginTop;
+    tutorial.scrollTarget = null;
+  }
+  if (window.innerHeight < 500 && tutorial.scrollTarget !== target) {
+    tutorial.scrollTarget = target;
+    tutorial.previousScrollMarginTop = target.style.scrollMarginTop;
+    target.style.scrollMarginTop = "84px";
+  }
+  target.scrollIntoView({
+    behavior: "smooth",
+    block: window.innerHeight < 500 ? "start" : "center",
+    inline: "nearest"
+  });
+}
+
+function resetTutorialDashboard() {
+  if (!state.search && state.filter === "all") return;
+  state.search = "";
+  state.filter = "all";
+  $("search-input").value = "";
+  renderDashboard();
+}
+
+function setTutorialShade(id, left, top, width, height) {
+  const shade = $(id);
+  if (width <= 0 || height <= 0) {
+    shade.style.display = "none";
+    return;
+  }
+  shade.style.display = "block";
+  shade.style.left = `${left}px`;
+  shade.style.top = `${top}px`;
+  shade.style.width = `${width}px`;
+  shade.style.height = `${height}px`;
+}
+
+function positionTutorialOverlay() {
+  if (!tutorial.active || !$("tutorial-overlay")) return;
+  const step = tutorialSteps[tutorial.index];
+  const target = step.selector ? document.querySelector(step.selector) : null;
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const spotlight = $("tutorial-spotlight");
+  const card = $("tutorial-card");
+
+  if (!target || !target.getClientRects().length) {
+    setTutorialShade("tutorial-shade-top", 0, 0, viewportWidth, viewportHeight);
+    ["tutorial-shade-left", "tutorial-shade-right", "tutorial-shade-bottom"].forEach((id) => {
+      $(id).style.display = "none";
+    });
+    spotlight.style.display = "none";
+    card.classList.add("tutorial-card-centered");
+    card.style.left = `${Math.max(12, (viewportWidth - card.offsetWidth) / 2)}px`;
+    card.style.top = `${Math.max(12, (viewportHeight - card.offsetHeight) / 2)}px`;
+    return;
+  }
+
+  const rect = target.getBoundingClientRect();
+  const pad = 8;
+  const left = Math.max(0, rect.left - pad);
+  const top = Math.max(0, rect.top - pad);
+  const right = Math.min(viewportWidth, rect.right + pad);
+  const bottom = Math.min(viewportHeight, rect.bottom + pad);
+  setTutorialShade("tutorial-shade-top", 0, 0, viewportWidth, top);
+  setTutorialShade("tutorial-shade-left", 0, top, left, bottom - top);
+  setTutorialShade("tutorial-shade-right", right, top, viewportWidth - right, bottom - top);
+  setTutorialShade("tutorial-shade-bottom", 0, bottom, viewportWidth, viewportHeight - bottom);
+  spotlight.style.display = "block";
+  spotlight.style.left = `${left}px`;
+  spotlight.style.top = `${top}px`;
+  spotlight.style.width = `${right - left}px`;
+  spotlight.style.height = `${bottom - top}px`;
+  card.classList.remove("tutorial-card-centered");
+
+  const cardRect = card.getBoundingClientRect();
+  const margin = 12;
+  let cardLeft = Math.min(
+    viewportWidth - cardRect.width - margin,
+    Math.max(margin, rect.left + rect.width / 2 - cardRect.width / 2)
+  );
+  const belowFits = viewportHeight - rect.bottom >= cardRect.height + margin * 2;
+  const aboveFits = rect.top >= cardRect.height + margin * 2;
+  let cardTop;
+  if (belowFits) {
+    cardTop = rect.bottom + margin;
+  } else if (aboveFits) {
+    cardTop = rect.top - cardRect.height - margin;
+  } else if (viewportWidth - rect.right >= cardRect.width + margin * 2) {
+    cardLeft = rect.right + margin;
+    cardTop = Math.max(margin, (viewportHeight - cardRect.height) / 2);
+  } else if (rect.left >= cardRect.width + margin * 2) {
+    cardLeft = rect.left - cardRect.width - margin;
+    cardTop = Math.max(margin, (viewportHeight - cardRect.height) / 2);
+  } else {
+    cardTop = Math.max(margin, (viewportHeight - cardRect.height) / 2);
+  }
+  cardTop = Math.min(viewportHeight - cardRect.height - margin, Math.max(margin, cardTop));
+  card.style.left = `${cardLeft}px`;
+  card.style.top = `${cardTop}px`;
+}
+
+async function prepareTutorialSurface(surface) {
+  if (tutorial.surface === surface) return;
+  tutorial.navigating = true;
+  try {
+    closeModal();
+    if (surface === "dashboard") {
+      tutorial.surface = surface;
+      return;
+    }
+    if (surface === "item") {
+      const found = findItem(tutorial.itemId);
+      if (!found) throw new Error("There are no stock items available to demonstrate.");
+      await openItemModal(found.item.id);
+    } else if (surface === "category") {
+      $("btn-add-category").click();
+    } else if (surface === "item-create") {
+      if (!state.categories.length) throw new Error("Create a category before adding an item.");
+      const addButton = document.querySelector("[data-add-item-cat]");
+      if (!addButton) throw new Error("The category add-item control is unavailable.");
+      addButton.click();
+    } else if (surface === "history") {
+      $("btn-activity").click();
+      await waitForTutorialElement("#global-history");
+    } else if (surface === "settings") {
+      $("btn-settings").click();
+      await waitForTutorialElement("#settings-tour-copy");
+    }
+    tutorial.surface = surface;
+  } finally {
+    tutorial.navigating = false;
+  }
+}
+
+function showTutorialFailure(err) {
+  console.error("Interactive tutorial could not open a step:", err);
+  if (!tutorial.active) return;
+  showToast("The tour could not open that screen. It has been safely closed.");
+  finishTutorial();
+}
+
+async function showTutorialStep(stepIndex) {
+  if (!tutorial.active || stepIndex < 0 || stepIndex >= tutorialSteps.length) return;
+  tutorial.index = stepIndex;
   const step = tutorialSteps[stepIndex];
-  $("tutorial-step-count").textContent = `Step ${stepIndex + 1} of ${tutorialSteps.length}`;
+  if (step.requiresItem && !state.categories.some((category) => category.items.length)) {
+    return showTutorialStep(stepIndex + 1);
+  }
+  if (step.requiresCategory && !state.categories.length) {
+    return showTutorialStep(stepIndex + 1);
+  }
+  if (step.surface === "dashboard" && step.selector && step.selector.startsWith("#cards-grid")) {
+    resetTutorialDashboard();
+  }
+  await prepareTutorialSurface(step.surface);
+  let target = null;
+  if (step.selector) {
+    target = await waitForTutorialElement(step.selector);
+    scrollTutorialTargetIntoView(target);
+    await new Promise((resolve) => setTimeout(resolve, 220));
+  }
+  if (!tutorial.active || tutorial.index !== stepIndex) return;
+
+  $("tutorial-step-count").textContent = `STEP ${stepIndex + 1} OF ${tutorialSteps.length}`;
   $("tutorial-title").textContent = step.title;
   $("tutorial-description").textContent = step.description;
   $("tutorial-progress").style.width = `${((stepIndex + 1) / tutorialSteps.length) * 100}%`;
-  $("tutorial-previous").disabled = stepIndex === 0;
-  $("tutorial-next").textContent = stepIndex === tutorialSteps.length - 1 ? "Finish" : "Next";
+  $("tutorial-back").disabled = stepIndex === 0;
+  $("tutorial-primary").textContent = step.action
+    ? step.actionLabel
+    : step.previewDelete
+      ? step.actionLabel
+      : step.primaryLabel || (stepIndex === tutorialSteps.length - 1 ? "Finish tour" : "Next");
+  $("tutorial-demo").classList.toggle("hidden", !step.demo);
+  $("tutorial-demo").textContent = step.demo === "quantity"
+    ? "Try 5 units"
+    : step.demo === "category"
+      ? "Fill sample category"
+      : step.demo === "item"
+        ? "Fill sample item"
+      : step.demo === "item-edit"
+        ? "Try sample name and threshold"
+        : step.demo === "note"
+          ? "Use sample note"
+        : "Try sample time";
+
+  if (tutorial.surface === "settings" && tutorial.settingsSnapshot === null) {
+    tutorial.settingsSnapshot = {};
+    document.querySelectorAll(".switch input").forEach((input) => {
+      tutorial.settingsSnapshot[input.id] = input.checked;
+    });
+  }
+  $("tutorial-overlay").setAttribute("aria-label", `${step.title}, step ${stepIndex + 1} of ${tutorialSteps.length}`);
+  if (target) scrollTutorialTargetIntoView(target);
+  positionTutorialOverlay();
+  $("tutorial-primary").focus({ preventScroll: true });
 }
 
-function startTutorial() {
-  let stepIndex = 0;
-  $("toast").classList.add("hidden");
-  openModal(`
-    <section id="tutorial-dialog" class="tutorial-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
-      <div class="tutorial-header">
-        <div>
-          <div class="tutorial-step-count" id="tutorial-step-count"></div>
-          <h2 class="modal-title" id="tutorial-title"></h2>
-        </div>
-        <button class="close-btn" id="tutorial-close" type="button" aria-label="Skip tutorial">✕</button>
+function goToTutorialStep(stepIndex) {
+  showTutorialStep(stepIndex).catch(showTutorialFailure);
+}
+
+function createTutorialOverlay() {
+  const overlay = document.createElement("div");
+  overlay.id = "tutorial-overlay";
+  overlay.innerHTML = `
+    <div class="tutorial-shade" id="tutorial-shade-top"></div>
+    <div class="tutorial-shade" id="tutorial-shade-left"></div>
+    <div class="tutorial-shade" id="tutorial-shade-right"></div>
+    <div class="tutorial-shade" id="tutorial-shade-bottom"></div>
+    <div class="tutorial-spotlight" id="tutorial-spotlight" aria-hidden="true"></div>
+    <section class="tutorial-card" id="tutorial-card" role="dialog" aria-modal="false" aria-labelledby="tutorial-title">
+      <div class="tutorial-card-top">
+        <span class="tutorial-step-count" id="tutorial-step-count"></span>
+        <button class="tutorial-skip" id="tutorial-skip" type="button">Skip</button>
       </div>
       <div class="tutorial-progress-track" aria-hidden="true">
         <div class="tutorial-progress" id="tutorial-progress"></div>
       </div>
-      <p class="tutorial-description" id="tutorial-description"></p>
-      <div class="tutorial-actions">
-        <button class="btn btn-secondary btn-sm" id="tutorial-skip" type="button">Skip tour</button>
-        <div class="tutorial-navigation">
-          <button class="btn btn-secondary btn-sm" id="tutorial-previous" type="button">Back</button>
-          <button class="btn btn-primary btn-sm" id="tutorial-next" type="button">Next</button>
-        </div>
+      <h2 id="tutorial-title"></h2>
+      <p id="tutorial-description"></p>
+      <button class="btn btn-secondary btn-sm tutorial-demo hidden" id="tutorial-demo" type="button"></button>
+      <div class="tutorial-navigation">
+        <button class="btn btn-secondary btn-sm" id="tutorial-back" type="button">Back</button>
+        <button class="btn btn-primary btn-sm" id="tutorial-primary" type="button">Next</button>
       </div>
-    </section>
+    </section>`;
+  document.body.appendChild(overlay);
+  $("tutorial-skip").addEventListener("click", finishTutorial);
+  $("tutorial-back").addEventListener("click", () => goToTutorialStep(tutorial.index - 1));
+  $("tutorial-primary").addEventListener("click", () => {
+    const step = tutorialSteps[tutorial.index];
+    if (step.previewDelete) {
+      openTutorialDeletePreview();
+    } else if (step.action) {
+      const target = document.querySelector(step.selector);
+      if (!target) {
+        showTutorialFailure(new Error(`Tutorial action target ${step.selector} is missing.`));
+        return;
+      }
+      target.click();
+    } else if (tutorial.index === tutorialSteps.length - 1) {
+      finishTutorial();
+    } else {
+      goToTutorialStep(tutorial.index + 1);
+    }
+  });
+  $("tutorial-demo").addEventListener("click", () => {
+    const demo = tutorialSteps[tutorial.index].demo;
+    if (demo === "quantity" && $("adj-amount")) {
+      $("adj-amount").value = "5";
+      $("adj-amount").dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (demo === "category" && $("cat-name")) {
+      $("cat-name").value = "Tutorial Demo";
+      $("cat-unit").value = "pcs";
+    } else if (demo === "item" && $("new-item-name")) {
+      $("new-item-name").value = "Sample Size";
+      $("new-item-qty").value = "5";
+      $("new-item-thresh").value = "2";
+    } else if (demo === "item-edit" && $("edit-item-name")) {
+      $("edit-item-name").value = "Sample Variation";
+      $("edit-item-thresh").value = "2";
+    } else if (demo === "note" && $("stock-note")) {
+      $("stock-note").value = "Tour sample";
+    } else if (demo === "time" && $("daily-time")) {
+      $("daily-time").value = "17:00";
+    }
+  });
+}
+
+function dismissTutorialDeletePreview(skip = false) {
+  tutorial.previewOpen = false;
+  closeModal();
+  if (skip) finishTutorial();
+  else {
+    $("tutorial-overlay").style.display = "";
+    goToTutorialStep(tutorial.index + 1);
+  }
+}
+
+function openTutorialDeletePreview(target = null) {
+  if (!tutorial.active) return;
+  const step = tutorialSteps[tutorial.index];
+  if (!step.previewDelete) return;
+  let title;
+  let message;
+  if (step.previewDelete === "item") {
+    title = "Delete stock item?";
+    message = "This would delete the item and its update history.";
+    const itemId = target && Number(target.getAttribute("data-delete-item"));
+    const found = itemId ? findItem(itemId) : null;
+    if (found) message = `This would delete ${found.cat.name} ${found.item.name} and its update history.`;
+  } else {
+    title = "Delete category?";
+    message = "This would delete the category and all its stock items.";
+    const categoryId = target && Number(target.getAttribute("data-delete-category"));
+    const category = categoryId ? state.categories.find((entry) => entry.id === categoryId) : null;
+    if (category) message = `This would delete "${category.name}" and all its stock items.`;
+  }
+  $("tutorial-overlay").style.display = "none";
+  tutorial.previewOpen = true;
+  openModal(`
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">${escapeHtml(title)}</h2>
+        <p class="modal-sub">${escapeHtml(message)}</p>
+      </div>
+      <button class="close-btn" id="tutorial-preview-close" type="button" aria-label="Continue tour">✕</button>
+    </div>
+    <div class="tutorial-preview-note">Safe tour preview — nothing will be deleted.</div>
+    <div class="confirm-actions">
+      <button class="btn btn-secondary" id="tutorial-preview-skip" type="button">Skip tour</button>
+      <button class="btn btn-danger" type="button" disabled>Delete (disabled)</button>
+      <button class="btn btn-primary" id="tutorial-preview-next" type="button">Continue tour</button>
+    </div>
   `);
-  renderTutorialStep(stepIndex);
-  $("tutorial-close").addEventListener("click", completeTutorial);
-  $("tutorial-skip").addEventListener("click", completeTutorial);
-  $("tutorial-previous").addEventListener("click", () => {
-    if (stepIndex > 0) {
-      stepIndex -= 1;
-      renderTutorialStep(stepIndex);
-    }
-  });
-  $("tutorial-next").addEventListener("click", () => {
-    if (stepIndex === tutorialSteps.length - 1) {
-      completeTutorial();
-      return;
-    }
-    stepIndex += 1;
-    renderTutorialStep(stepIndex);
-  });
-  $("tutorial-next").focus();
+  $("tutorial-preview-close").addEventListener("click", () => dismissTutorialDeletePreview());
+  $("tutorial-preview-skip").addEventListener("click", () => dismissTutorialDeletePreview(true));
+  $("tutorial-preview-next").addEventListener("click", () => dismissTutorialDeletePreview());
+}
+
+function startTutorial() {
+  if (tutorial.active) return;
+  $("toast").classList.add("hidden");
+  tutorial.active = true;
+  tutorial.surface = null;
+  tutorial.itemId = state.categories.length && state.categories[0].items.length
+    ? state.categories[0].items[0].id
+    : null;
+  tutorial.previousSearch = state.search;
+  tutorial.previousFilter = state.filter;
+  tutorial.settingsSnapshot = null;
+  state.search = "";
+  state.filter = "all";
+  $("search-input").value = "";
+  renderDashboard();
+  createTutorialOverlay();
+  goToTutorialStep(0);
 }
 
 function maybeStartTutorial() {
@@ -225,9 +717,66 @@ function openDeleteConfirmation(title, message, onConfirm) {
 
 $("modal-backdrop").addEventListener("click", (e) => {
   if (e.target === $("modal-backdrop")) {
-    if ($("tutorial-dialog")) completeTutorial();
+    if (tutorial.previewOpen) dismissTutorialDeletePreview();
+    else if (tutorial.active) finishTutorial();
     else closeModal();
   }
+});
+
+document.addEventListener("click", (e) => {
+  if (!tutorial.active || !(e.target instanceof Element)) return;
+  if (e.target.closest("#btn-push-device, #btn-push-test, #btn-push-summary, #btn-save-time")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    showToast("Settings and notification actions are protected during the tour.");
+    return;
+  }
+  if (tutorial.navigating || tutorial.transitioning) return;
+  const step = tutorialSteps[tutorial.index];
+  if (!step.action) return;
+  const target = e.target.closest(step.selector);
+  if (!target) return;
+  if (step.action === "open-item") {
+    const row = target.closest("[data-item-id]");
+    tutorial.itemId = row ? Number(row.getAttribute("data-item-id")) : tutorial.itemId;
+  }
+  tutorial.transitioning = true;
+  setTimeout(() => {
+    if (!tutorial.active) return;
+    tutorial.surface = {
+      "open-item": "item",
+      "toggle-item-edit": "item",
+      "open-category": "category",
+      "open-history": "history",
+      "open-settings": "settings"
+    }[step.action];
+    tutorial.transitioning = false;
+    goToTutorialStep(tutorial.index + 1);
+  }, 0);
+}, true);
+
+document.addEventListener("submit", (e) => {
+  if (!tutorial.active) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  showToast("Safe tour mode: this form was not submitted.");
+}, true);
+
+document.addEventListener("change", (e) => {
+  if (!tutorial.active || !(e.target instanceof HTMLInputElement) || !e.target.matches(".switch input")) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (tutorial.settingsSnapshot && Object.prototype.hasOwnProperty.call(tutorial.settingsSnapshot, e.target.id)) {
+    e.target.checked = tutorial.settingsSnapshot[e.target.id];
+  }
+  showToast("Settings are protected while the tour is active.");
+}, true);
+
+document.addEventListener("scroll", () => {
+  if (tutorial.active) positionTutorialOverlay();
+}, true);
+window.addEventListener("resize", () => {
+  if (tutorial.active) positionTutorialOverlay();
 });
 
 document.addEventListener("click", (e) => {
@@ -478,6 +1027,13 @@ $("cards-grid").addEventListener("pointerdown", (e) => {
     suppressClickTimeout = setTimeout(() => {
       suppressLongPressClick = false;
     }, 1000);
+    if (tutorial.active) {
+      const step = tutorialSteps[tutorial.index];
+      if (step.previewDelete && target.matches(step.selector)) {
+        openTutorialDeletePreview(target);
+      }
+      return;
+    }
     const itemId = target.getAttribute("data-delete-item");
     if (itemId) {
       const found = findItem(Number(itemId));
@@ -548,16 +1104,18 @@ async function openItemModal(itemId) {
     <div id="stock-error" class="alert-error hidden"></div>
 
     <form id="stock-form">
-      <div class="dir-toggle">
+      <div class="dir-toggle" id="stock-direction-controls">
         <button type="button" class="dir-btn active-sub" id="dir-sub">- Remove (Sold)</button>
         <button type="button" class="dir-btn" id="dir-add">+ Add (Restock)</button>
       </div>
-      <div class="field">
-        <label for="adj-amount">Quantity (${escapeHtml(cat.unit)})</label>
-        <input id="adj-amount" type="number" step="any" min="0.01" placeholder="Enter amount e.g. 5" />
-      </div>
-      <div class="quick-chips">
-        ${[1, 5, 10, 20, 50].map((n) => `<button type="button" class="quick-chip" data-qval="${n}">${n}</button>`).join("")}
+      <div id="stock-quantity-controls">
+        <div class="field">
+          <label for="adj-amount">Quantity (${escapeHtml(cat.unit)})</label>
+          <input id="adj-amount" type="number" step="any" min="0.01" placeholder="Enter amount e.g. 5" />
+        </div>
+        <div class="quick-chips">
+          ${[1, 5, 10, 20, 50].map((n) => `<button type="button" class="quick-chip" data-qval="${n}">${n}</button>`).join("")}
+        </div>
       </div>
 
       <div class="preview-bar">
@@ -786,17 +1344,19 @@ function openAddItemModal(categoryId) {
     </div>
     <div id="item-err" class="alert-error hidden"></div>
     <form id="add-item-form">
-      <div class="field">
-        <label for="new-item-name">Variation / Size Name</label>
-        <input id="new-item-name" type="text" placeholder="e.g. 6mm, 3 inch, Gloss White 4L" required />
-      </div>
-      <div class="field">
-        <label for="new-item-qty">Starting Quantity (${escapeHtml(cat.unit)})</label>
-        <input id="new-item-qty" type="number" step="any" min="0" value="0" required />
-      </div>
-      <div class="field">
-        <label for="new-item-thresh">Low Stock Alert Threshold</label>
-        <input id="new-item-thresh" type="number" step="any" min="0" value="10" required />
+      <div id="new-item-details">
+        <div class="field">
+          <label for="new-item-name">Variation / Size Name</label>
+          <input id="new-item-name" type="text" placeholder="e.g. 6mm, 3 inch, Gloss White 4L" required />
+        </div>
+        <div class="field">
+          <label for="new-item-qty">Starting Quantity (${escapeHtml(cat.unit)})</label>
+          <input id="new-item-qty" type="number" step="any" min="0" value="0" required />
+        </div>
+        <div class="field">
+          <label for="new-item-thresh">Low Stock Alert Threshold</label>
+          <input id="new-item-thresh" type="number" step="any" min="0" value="10" required />
+        </div>
       </div>
       <button type="submit" class="btn btn-primary btn-block">Add Item</button>
     </form>
@@ -895,10 +1455,10 @@ $("btn-settings").addEventListener("click", async () => {
 
       <div class="tutorial-replay">
         <div>
-          <strong>Want a quick tour?</strong>
-          <div class="brand-sub">Review how to use the inventory.</div>
+          <strong>Need a walkthrough?</strong>
+          <div class="brand-sub">Explore the app with guided actions.</div>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-replay-tutorial">Replay tutorial</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-replay-tutorial">Replay interactive tour</button>
       </div>
 
       <div>
@@ -912,20 +1472,20 @@ $("btn-settings").addEventListener("click", async () => {
               : `Not enabled on this device (${prefs.subscription_count} device(s) subscribed)`
           }
         </p>
-        ${
-          pushSupported
-            ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-                 <button type="button" class="btn btn-primary btn-sm" id="btn-push-device">
+        <div id="push-tour-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+          ${
+            pushSupported
+              ? `<button type="button" class="btn btn-primary btn-sm" id="btn-push-device">
                    ${sub ? "Disable on This Device" : "Enable on This Device"}
                  </button>
                  <button type="button" class="btn btn-secondary btn-sm" id="btn-push-test">Test Push</button>
-                 <button type="button" class="btn btn-secondary btn-sm" id="btn-push-summary">Send Summary Now</button>
-               </div>`
-            : ""
-        }
+                 <button type="button" class="btn btn-secondary btn-sm" id="btn-push-summary">Send Summary Now</button>`
+              : `<span class="brand-sub">Web Push is not available in this browser.</span>`
+          }
+        </div>
 
         <div class="toggle-row">
-          <div>
+          <div id="settings-tour-copy">
             <strong>Low Stock Alerts</strong>
             <div class="brand-sub">Alert when an item drops to or below its threshold</div>
           </div>
@@ -982,7 +1542,7 @@ $("btn-settings").addEventListener("click", async () => {
       </div>
 
       <div class="section-divider">
-        <strong>Admin Login Credentials</strong>
+        <strong id="credentials-tour-heading">Admin Login Credentials</strong>
         <div id="cred-error" class="alert-error hidden" style="margin-top:8px;"></div>
         <form id="cred-form" style="margin-top:8px;">
           <div class="field">

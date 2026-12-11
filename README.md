@@ -8,7 +8,7 @@ Fast, lightweight, mobile-first PWA inventory tracker built with **FastAPI**, **
 - **Stock updates:** Adjust by `+/-` amount, with optional notes and full movement history.
 - **Super Admin security:** No public signup; stateless JWT stored in an `HttpOnly` cookie with login rate-limiting.
 - **Web Push notifications:** Individual toggles for **Low Stock**, **Stock Updates**, and **Daily Summary** (`Africa/Lagos`).
-- **Guided tutorial:** A first-login walkthrough of the dashboard and inventory tools, replayable from Settings.
+- **Interactive guided tour:** A first-login spotlight walkthrough that opens real inventory, history, and settings screens, with safe previews and replay from Settings.
 
 ## Deploy to Railway
 1. Create a new Railway project and add a **PostgreSQL** service.
