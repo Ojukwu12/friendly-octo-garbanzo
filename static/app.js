@@ -7,6 +7,33 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const TUTORIAL_STORAGE_KEY = "woodstock-tutorial-completed-v1";
+const tutorialSteps = [
+  {
+    title: "Your stock at a glance",
+    description: "The dashboard counts your categories and items, and shows how many items are at or below their low-stock alert."
+  },
+  {
+    title: "Find what you need",
+    description: "Search by category or item name. Use All, Low Stock, or a category chip to narrow the list."
+  },
+  {
+    title: "Update quantities",
+    description: "Tap a stock item, choose Remove or Add, enter a quantity, and save. The preview shows the new total; notes and recent movements help explain each change."
+  },
+  {
+    title: "Add stock to the catalog",
+    description: "Use + Category to create a product group and its unit. Use + Add on a category card to add a size or variation and set its low-stock alert."
+  },
+  {
+    title: "History and notifications",
+    description: "History shows recent changes across the inventory. Settings lets you enable device notifications, choose alert types, set the daily summary time, send a test or summary, and update your admin login."
+  },
+  {
+    title: "Edit or delete safely",
+    description: "Open an item to edit its name or low-stock threshold. To delete an item, or a whole category with all its items, press and hold it or its category title, then confirm."
+  }
+];
 
 function showToast(msg) {
   const el = $("toast");
@@ -87,6 +114,83 @@ function closeModal() {
   $("modal-panel").innerHTML = "";
 }
 
+function hasCompletedTutorial() {
+  try {
+    return localStorage.getItem(TUTORIAL_STORAGE_KEY) === "true";
+  } catch (err) {
+    console.warn("Could not read tutorial progress:", err);
+    return false;
+  }
+}
+
+function completeTutorial() {
+  try {
+    localStorage.setItem(TUTORIAL_STORAGE_KEY, "true");
+  } catch (err) {
+    console.warn("Could not save tutorial progress:", err);
+  }
+  closeModal();
+}
+
+function renderTutorialStep(stepIndex) {
+  const step = tutorialSteps[stepIndex];
+  $("tutorial-step-count").textContent = `Step ${stepIndex + 1} of ${tutorialSteps.length}`;
+  $("tutorial-title").textContent = step.title;
+  $("tutorial-description").textContent = step.description;
+  $("tutorial-progress").style.width = `${((stepIndex + 1) / tutorialSteps.length) * 100}%`;
+  $("tutorial-previous").disabled = stepIndex === 0;
+  $("tutorial-next").textContent = stepIndex === tutorialSteps.length - 1 ? "Finish" : "Next";
+}
+
+function startTutorial() {
+  let stepIndex = 0;
+  $("toast").classList.add("hidden");
+  openModal(`
+    <section id="tutorial-dialog" class="tutorial-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <div class="tutorial-header">
+        <div>
+          <div class="tutorial-step-count" id="tutorial-step-count"></div>
+          <h2 class="modal-title" id="tutorial-title"></h2>
+        </div>
+        <button class="close-btn" id="tutorial-close" type="button" aria-label="Skip tutorial">✕</button>
+      </div>
+      <div class="tutorial-progress-track" aria-hidden="true">
+        <div class="tutorial-progress" id="tutorial-progress"></div>
+      </div>
+      <p class="tutorial-description" id="tutorial-description"></p>
+      <div class="tutorial-actions">
+        <button class="btn btn-secondary btn-sm" id="tutorial-skip" type="button">Skip tour</button>
+        <div class="tutorial-navigation">
+          <button class="btn btn-secondary btn-sm" id="tutorial-previous" type="button">Back</button>
+          <button class="btn btn-primary btn-sm" id="tutorial-next" type="button">Next</button>
+        </div>
+      </div>
+    </section>
+  `);
+  renderTutorialStep(stepIndex);
+  $("tutorial-close").addEventListener("click", completeTutorial);
+  $("tutorial-skip").addEventListener("click", completeTutorial);
+  $("tutorial-previous").addEventListener("click", () => {
+    if (stepIndex > 0) {
+      stepIndex -= 1;
+      renderTutorialStep(stepIndex);
+    }
+  });
+  $("tutorial-next").addEventListener("click", () => {
+    if (stepIndex === tutorialSteps.length - 1) {
+      completeTutorial();
+      return;
+    }
+    stepIndex += 1;
+    renderTutorialStep(stepIndex);
+  });
+  $("tutorial-next").focus();
+}
+
+function maybeStartTutorial() {
+  if (!hasCompletedTutorial()) startTutorial();
+}
+
 function openDeleteConfirmation(title, message, onConfirm) {
   openModal(`
     <div class="modal-header">
@@ -120,7 +224,10 @@ function openDeleteConfirmation(title, message, onConfirm) {
 }
 
 $("modal-backdrop").addEventListener("click", (e) => {
-  if (e.target === $("modal-backdrop")) closeModal();
+  if (e.target === $("modal-backdrop")) {
+    if ($("tutorial-dialog")) completeTutorial();
+    else closeModal();
+  }
 });
 
 document.addEventListener("click", (e) => {
@@ -156,6 +263,7 @@ async function initAuth() {
   state.username = status.username;
   showView("app");
   await loadCategories();
+  maybeStartTutorial();
 }
 
 $("setup-form").addEventListener("submit", async (e) => {
@@ -173,6 +281,7 @@ $("setup-form").addEventListener("submit", async (e) => {
     showView("app");
     await loadCategories();
     showToast("Admin account created");
+    maybeStartTutorial();
   } catch (err) {
     $("setup-error").textContent = err.message;
     $("setup-error").classList.remove("hidden");
@@ -194,6 +303,7 @@ $("login-form").addEventListener("submit", async (e) => {
     state.username = res.username;
     showView("app");
     await loadCategories();
+    maybeStartTutorial();
   } catch (err) {
     $("login-error").textContent = err.message;
     $("login-error").classList.remove("hidden");
@@ -783,6 +893,14 @@ $("btn-settings").addEventListener("click", async () => {
         <button class="close-btn" id="m-close" type="button">✕</button>
       </div>
 
+      <div class="tutorial-replay">
+        <div>
+          <strong>Want a quick tour?</strong>
+          <div class="brand-sub">Review how to use the inventory.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-replay-tutorial">Replay tutorial</button>
+      </div>
+
       <div>
         <strong>Web Push Notifications</strong>
         <p class="modal-sub" id="push-status-text" style="margin-bottom:10px;">
@@ -885,6 +1003,7 @@ $("btn-settings").addEventListener("click", async () => {
     `);
 
     $("m-close").addEventListener("click", closeModal);
+    $("btn-replay-tutorial").addEventListener("click", startTutorial);
 
     const saveToggles = async () => {
       await api("/api/push/settings", {

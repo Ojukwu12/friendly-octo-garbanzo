@@ -530,6 +530,85 @@ select:focus {
   opacity: 0.65;
 }
 
+.tutorial-dialog {
+  padding: 2px;
+}
+
+.tutorial-header,
+.tutorial-actions,
+.tutorial-navigation,
+.tutorial-replay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tutorial-header {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.tutorial-step-count {
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tutorial-progress-track {
+  height: 6px;
+  background: var(--surface-alt);
+  border-radius: 999px;
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+
+.tutorial-progress {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 0.2s ease;
+}
+
+.tutorial-description {
+  min-height: 120px;
+  margin: 0 0 20px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.tutorial-navigation .btn {
+  min-width: 76px;
+}
+
+.tutorial-replay {
+  padding: 12px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+
+@media (max-width: 380px) {
+  .tutorial-actions,
+  .tutorial-replay {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .tutorial-navigation {
+    justify-content: flex-end;
+  }
+}
+
 /* Segmented Tabs */
 .tabs {
   display: grid;
