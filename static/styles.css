@@ -334,6 +334,13 @@ select:focus {
 
 .cat-title-wrap {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.cat-title-line {
+  display: flex;
   align-items: baseline;
   gap: 8px;
 }
@@ -376,6 +383,25 @@ select:focus {
 
 .item-row:hover {
   background: #faf9f6;
+}
+
+.hold-delete-target {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.hold-delete-hint,
+.interaction-hint {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.interaction-hint {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
 }
 
 .item-name-line {
@@ -487,6 +513,21 @@ select:focus {
   background: var(--surface-alt);
   font-size: 1.1rem;
   cursor: pointer;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirm-actions .btn {
+  min-width: 100px;
+}
+
+.btn:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 /* Segmented Tabs */

@@ -102,13 +102,14 @@ def unsubscribe(body: PushUnsubscribeRequest, db: Session = Depends(get_db)) -> 
 @router.post("/test")
 def send_test_notification(db: Session = Depends(get_db)) -> dict:
     """Send a test Web Push notification to all subscribed devices."""
+    subscription_count = db.query(PushSubscription).count()
     sent = send_push_to_all(
         db,
         title="WoodStock Test Alert",
         body="Web Push notifications are working on this device.",
         tag="woodstock-test",
     )
-    return {"sent": sent}
+    return {"sent": sent, "subscription_count": subscription_count}
 
 
 @router.post("/daily-summary-now")

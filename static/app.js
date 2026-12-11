@@ -85,6 +85,38 @@ function closeModal() {
   $("modal-panel").innerHTML = "";
 }
 
+function openDeleteConfirmation(title, message, onConfirm) {
+  openModal(`
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">${escapeHtml(title)}</h2>
+        <p class="modal-sub">${escapeHtml(message)}</p>
+      </div>
+      <button class="close-btn" id="confirm-close" type="button" aria-label="Close">✕</button>
+    </div>
+    <div id="confirm-error" class="alert-error hidden"></div>
+    <div class="confirm-actions">
+      <button class="btn btn-secondary" id="confirm-cancel" type="button">Cancel</button>
+      <button class="btn btn-danger" id="confirm-delete" type="button">Delete</button>
+    </div>
+  `);
+  $("confirm-close").addEventListener("click", closeModal);
+  $("confirm-cancel").addEventListener("click", closeModal);
+  $("confirm-delete").addEventListener("click", async () => {
+    const button = $("confirm-delete");
+    const error = $("confirm-error");
+    button.disabled = true;
+    error.classList.add("hidden");
+    try {
+      await onConfirm();
+    } catch (err) {
+      error.textContent = err.message;
+      error.classList.remove("hidden");
+      button.disabled = false;
+    }
+  });
+}
+
 $("modal-backdrop").addEventListener("click", (e) => {
   if (e.target === $("modal-backdrop")) closeModal();
 });
@@ -230,7 +262,7 @@ function renderDashboard() {
             .map((item) => {
               const pillClass = item.quantity === 0 ? "qty-zero" : item.is_low_stock ? "qty-low" : "qty-ok";
               return `
-                <button class="item-row" data-item-id="${item.id}" type="button">
+                <button class="item-row hold-delete-target" data-item-id="${item.id}" data-delete-item="${item.id}" type="button">
                   <div>
                     <div class="item-name-line">
                       <span>${escapeHtml(item.name)}</span>
@@ -247,9 +279,12 @@ function renderDashboard() {
       return `
         <article class="cat-card">
           <div class="cat-header">
-            <div class="cat-title-wrap">
-              <h2 class="cat-title">${escapeHtml(cat.name)}</h2>
-              <span class="cat-unit">${escapeHtml(cat.unit)}</span>
+            <div class="cat-title-wrap hold-delete-target" data-delete-category="${cat.id}">
+              <div class="cat-title-line">
+                <h2 class="cat-title">${escapeHtml(cat.name)}</h2>
+                <span class="cat-unit">${escapeHtml(cat.unit)}</span>
+              </div>
+              <span class="hold-delete-hint">Hold title to delete</span>
             </div>
             <button class="btn btn-secondary btn-sm" data-add-item-cat="${cat.id}" type="button">+ Add</button>
           </div>
@@ -287,6 +322,10 @@ $("category-chips").addEventListener("click", (e) => {
 });
 
 $("cards-grid").addEventListener("click", (e) => {
+  if (suppressLongPressClick) {
+    suppressLongPressClick = false;
+    return;
+  }
   const addCatBtn = e.target.closest("[data-add-item-cat]");
   if (addCatBtn) {
     openAddItemModal(Number(addCatBtn.getAttribute("data-add-item-cat")));
@@ -298,13 +337,85 @@ $("cards-grid").addEventListener("click", (e) => {
   }
 });
 
+let holdTimer = null;
+let holdStart = null;
+let suppressLongPressClick = false;
+let suppressClickTimeout = null;
+
+function clearHoldTimer() {
+  clearTimeout(holdTimer);
+  holdTimer = null;
+  holdStart = null;
+}
+
+$("cards-grid").addEventListener("pointerdown", (e) => {
+  const target = e.target.closest("[data-delete-item], [data-delete-category]");
+  if (!target || (e.pointerType === "mouse" && e.button !== 0)) return;
+  clearHoldTimer();
+  holdStart = { x: e.clientX, y: e.clientY };
+  holdTimer = setTimeout(() => {
+    holdTimer = null;
+    suppressLongPressClick = true;
+    clearTimeout(suppressClickTimeout);
+    suppressClickTimeout = setTimeout(() => {
+      suppressLongPressClick = false;
+    }, 1000);
+    const itemId = target.getAttribute("data-delete-item");
+    if (itemId) {
+      const found = findItem(Number(itemId));
+      if (!found) return;
+      const { cat, item } = found;
+      openDeleteConfirmation(
+        "Delete stock item?",
+        `Delete ${cat.name} ${item.name} and its update history?`,
+        async () => {
+          await api(`/api/items/${item.id}`, { method: "DELETE" });
+          await loadCategories();
+          closeModal();
+          showToast("Item deleted");
+        }
+      );
+      return;
+    }
+
+    const categoryId = Number(target.getAttribute("data-delete-category"));
+    const category = state.categories.find((entry) => entry.id === categoryId);
+    if (!category) return;
+    openDeleteConfirmation(
+      "Delete category?",
+      `Delete "${category.name}" and all its stock items?`,
+      async () => {
+        await api(`/api/categories/${category.id}`, { method: "DELETE" });
+        await loadCategories();
+        closeModal();
+        showToast(`Deleted "${category.name}"`);
+      }
+    );
+  }, 650);
+});
+
+document.addEventListener("click", (e) => {
+  if (suppressLongPressClick && !e.target.closest("#cards-grid")) {
+    suppressLongPressClick = false;
+    clearTimeout(suppressClickTimeout);
+  }
+}, true);
+
+$("cards-grid").addEventListener("pointermove", (e) => {
+  if (!holdStart) return;
+  if (Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 12) clearHoldTimer();
+});
+
+["pointerup", "pointerleave", "pointercancel"].forEach((eventName) => {
+  $("cards-grid").addEventListener(eventName, clearHoldTimer);
+});
+
 /* ---------------- Stock Update + Item Modal ---------------- */
 async function openItemModal(itemId) {
   const found = findItem(itemId);
   if (!found) return;
   const { cat, item } = found;
 
-  let mode = "adjust"; // "adjust" | "set"
   let direction = -1; // -1 remove, +1 add
 
   openModal(`
@@ -316,33 +427,19 @@ async function openItemModal(itemId) {
       <button class="close-btn" id="m-close" type="button">✕</button>
     </div>
 
-    <div class="tabs">
-      <button class="tab-btn active" id="tab-adjust" type="button">Adjust (+/-)</button>
-      <button class="tab-btn" id="tab-set" type="button">Set Exact</button>
-    </div>
-
     <div id="stock-error" class="alert-error hidden"></div>
 
     <form id="stock-form">
-      <div id="adjust-controls">
-        <div class="dir-toggle">
-          <button type="button" class="dir-btn active-sub" id="dir-sub">- Remove (Sold)</button>
-          <button type="button" class="dir-btn" id="dir-add">+ Add (Restock)</button>
-        </div>
-        <div class="field">
-          <label for="adj-amount">Quantity (${escapeHtml(cat.unit)})</label>
-          <input id="adj-amount" type="number" step="any" min="0.01" placeholder="Enter amount e.g. 5" />
-        </div>
-        <div class="quick-chips">
-          ${[1, 5, 10, 20, 50].map((n) => `<button type="button" class="quick-chip" data-qval="${n}">${n}</button>`).join("")}
-        </div>
+      <div class="dir-toggle">
+        <button type="button" class="dir-btn active-sub" id="dir-sub">- Remove (Sold)</button>
+        <button type="button" class="dir-btn" id="dir-add">+ Add (Restock)</button>
       </div>
-
-      <div id="set-controls" class="hidden">
-        <div class="field">
-          <label for="set-amount">New Exact Count (${escapeHtml(cat.unit)})</label>
-          <input id="set-amount" type="number" step="any" min="0" value="${item.quantity}" />
-        </div>
+      <div class="field">
+        <label for="adj-amount">Quantity (${escapeHtml(cat.unit)})</label>
+        <input id="adj-amount" type="number" step="any" min="0.01" placeholder="Enter amount e.g. 5" />
+      </div>
+      <div class="quick-chips">
+        ${[1, 5, 10, 20, 50].map((n) => `<button type="button" class="quick-chip" data-qval="${n}">${n}</button>`).join("")}
       </div>
 
       <div class="preview-bar">
@@ -375,12 +472,11 @@ async function openItemModal(itemId) {
           <label for="edit-item-thresh">Low Stock Alert Threshold</label>
           <input id="edit-item-thresh" type="number" step="any" min="0" value="${item.low_stock_threshold}" required />
         </div>
-        <div style="display:flex;gap:8px;">
-          <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">Update Item</button>
-          <button type="button" class="btn btn-danger btn-sm" id="btn-delete-item">Delete</button>
-        </div>
+        <button type="submit" class="btn btn-primary btn-sm btn-block">Update Item</button>
       </form>
+    </div>
 
+    <div class="section-divider">
       <strong>Recent Update History</strong>
       <div id="item-history" class="history-list" style="margin-top:8px;">Loading history...</div>
     </div>
@@ -390,36 +486,13 @@ async function openItemModal(itemId) {
 
   const updatePreview = () => {
     let nextVal = item.quantity;
-    if (mode === "adjust") {
-      const raw = parseFloat($("adj-amount").value);
-      if (!isNaN(raw) && raw > 0) {
-        nextVal = Math.round((item.quantity + direction * raw) * 100) / 100;
-      }
-    } else {
-      const raw = parseFloat($("set-amount").value);
-      if (!isNaN(raw)) nextVal = Math.round(raw * 100) / 100;
+    const raw = parseFloat($("adj-amount").value);
+    if (!isNaN(raw) && raw > 0) {
+      nextVal = Math.round((item.quantity + direction * raw) * 100) / 100;
     }
     $("stock-preview").textContent = `${item.quantity} → ${nextVal} ${cat.unit}`;
     $("stock-preview").style.color = nextVal < 0 ? "var(--danger-text)" : "var(--text)";
   };
-
-  $("tab-adjust").addEventListener("click", () => {
-    mode = "adjust";
-    $("tab-adjust").classList.add("active");
-    $("tab-set").classList.remove("active");
-    $("adjust-controls").classList.remove("hidden");
-    $("set-controls").classList.add("hidden");
-    updatePreview();
-  });
-
-  $("tab-set").addEventListener("click", () => {
-    mode = "set";
-    $("tab-set").classList.add("active");
-    $("tab-adjust").classList.remove("active");
-    $("set-controls").classList.remove("hidden");
-    $("adjust-controls").classList.add("hidden");
-    updatePreview();
-  });
 
   $("dir-sub").addEventListener("click", () => {
     direction = -1;
@@ -436,7 +509,6 @@ async function openItemModal(itemId) {
   });
 
   $("adj-amount").addEventListener("input", updatePreview);
-  $("set-amount").addEventListener("input", updatePreview);
 
   $("modal-panel").querySelectorAll("[data-qval]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -455,21 +527,13 @@ async function openItemModal(itemId) {
     e.preventDefault();
     $("stock-error").classList.add("hidden");
     try {
-      let amount;
-      if (mode === "adjust") {
-        const raw = parseFloat($("adj-amount").value);
-        if (isNaN(raw) || raw <= 0) throw new Error("Please enter a quantity greater than 0.");
-        amount = direction * raw;
-      } else {
-        const raw = parseFloat($("set-amount").value);
-        if (isNaN(raw) || raw < 0) throw new Error("Exact count must be 0 or higher.");
-        amount = raw;
-      }
+      const raw = parseFloat($("adj-amount").value);
+      if (isNaN(raw) || raw <= 0) throw new Error("Please enter a quantity greater than 0.");
       await api(`/api/items/${item.id}/stock`, {
         method: "POST",
         body: JSON.stringify({
-          mode,
-          amount,
+          mode: "adjust",
+          amount: direction * raw,
           note: $("stock-note").value.trim() || null
         })
       });
@@ -488,6 +552,7 @@ async function openItemModal(itemId) {
 
   $("edit-item-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    $("stock-error").classList.add("hidden");
     try {
       await api(`/api/items/${item.id}`, {
         method: "PATCH",
@@ -503,14 +568,6 @@ async function openItemModal(itemId) {
       $("stock-error").textContent = err.message;
       $("stock-error").classList.remove("hidden");
     }
-  });
-
-  $("btn-delete-item").addEventListener("click", async () => {
-    if (!confirm(`Delete ${cat.name} ${item.name} and its history?`)) return;
-    await api(`/api/items/${item.id}`, { method: "DELETE" });
-    await loadCategories();
-    closeModal();
-    showToast("Item deleted");
   });
 
   // Load history
@@ -690,10 +747,23 @@ async function getCurrentPushSubscription() {
   return reg.pushManager.getSubscription();
 }
 
+async function savePushSubscription(subscription) {
+  const jsonSub = subscription.toJSON();
+  if (!jsonSub.endpoint || !jsonSub.keys || !jsonSub.keys.p256dh || !jsonSub.keys.auth) {
+    throw new Error("This device's push subscription is incomplete. Disable and enable notifications again.");
+  }
+  return api("/api/push/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ endpoint: jsonSub.endpoint, keys: jsonSub.keys })
+  });
+}
+
 $("btn-settings").addEventListener("click", async () => {
   openModal(`<div style="padding:20px;text-align:center;">Loading settings...</div>`);
   try {
-    const [prefs, sub] = await Promise.all([api("/api/push/settings"), getCurrentPushSubscription()]);
+    const sub = await getCurrentPushSubscription();
+    if (sub) await savePushSubscription(sub);
+    const prefs = await api("/api/push/settings");
     const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
     openModal(`
@@ -772,13 +842,13 @@ $("btn-settings").addEventListener("click", async () => {
 
       <div class="section-divider">
         <strong>Manage Categories</strong>
+        <p class="modal-sub" style="margin-top:4px;">Hold a category title on the dashboard to delete it.</p>
         <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
           ${state.categories
             .map(
               (c) => `
-              <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid var(--border);border-radius:10px;">
-                <span><strong>${escapeHtml(c.name)}</strong> <span style="color:var(--muted);">(${escapeHtml(c.unit)})</span></span>
-                <button type="button" class="btn btn-danger btn-sm" data-del-cat="${c.id}" data-del-name="${escapeHtml(c.name)}">Delete</button>
+              <div style="padding:8px 10px;border:1px solid var(--border);border-radius:10px;">
+                <strong>${escapeHtml(c.name)}</strong> <span style="color:var(--muted);">(${escapeHtml(c.unit)})</span>
               </div>`
             )
             .join("")}
@@ -855,11 +925,7 @@ $("btn-settings").addEventListener("click", async () => {
               userVisibleOnly: true,
               applicationServerKey: urlBase64ToUint8Array(publicKey)
             });
-            const jsonSub = newSub.toJSON();
-            await api("/api/push/subscribe", {
-              method: "POST",
-              body: JSON.stringify({ endpoint: jsonSub.endpoint, keys: jsonSub.keys })
-            });
+            await savePushSubscription(newSub);
             showToast("Push notifications enabled!");
           }
           $("btn-settings").click();
@@ -872,7 +938,13 @@ $("btn-settings").addEventListener("click", async () => {
     if ($("btn-push-test")) {
       $("btn-push-test").addEventListener("click", async () => {
         const res = await api("/api/push/test", { method: "POST" });
-        showToast(res.sent > 0 ? `Sent to ${res.sent} device(s)` : "No subscribed devices yet");
+        if (res.sent > 0) {
+          showToast(`Sent to ${res.sent} device(s)`);
+        } else if (res.subscription_count === 0) {
+          showToast("No devices are registered. Enable notifications on this device.");
+        } else {
+          showToast(`Could not deliver to ${res.subscription_count} registered device(s). Check server logs.`);
+        }
       });
     }
 
@@ -882,18 +954,6 @@ $("btn-settings").addEventListener("click", async () => {
         showToast(`Summary sent (${res.updates_today} updates today)`);
       });
     }
-
-    $("modal-panel").querySelectorAll("[data-del-cat]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = Number(btn.getAttribute("data-del-cat"));
-        const name = btn.getAttribute("data-del-name");
-        if (!confirm(`Delete category "${name}" and ALL its items?`)) return;
-        await api(`/api/categories/${id}`, { method: "DELETE" });
-        await loadCategories();
-        closeModal();
-        showToast(`Deleted "${name}"`);
-      });
-    });
 
     $("cred-form").addEventListener("submit", async (e) => {
       e.preventDefault();

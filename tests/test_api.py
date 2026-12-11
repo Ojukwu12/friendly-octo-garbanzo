@@ -160,6 +160,9 @@ def test_push_notification_toggles_and_delivery(clean_db: TestClient):
     client = clean_db
     client.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
 
+    no_devices = client.post("/api/push/test")
+    assert no_devices.json() == {"sent": 0, "subscription_count": 0}
+
     # Subscribe a mock device
     key_res = client.get("/api/push/vapid-public-key")
     assert key_res.status_code == 200
@@ -174,6 +177,10 @@ def test_push_notification_toggles_and_delivery(clean_db: TestClient):
     )
     assert sub_res.status_code == 200
     assert sub_res.json()["subscription_count"] == 1
+
+    with patch("app.push.webpush", side_effect=RuntimeError("push endpoint unavailable")):
+        failed_delivery = client.post("/api/push/test")
+    assert failed_delivery.json() == {"sent": 0, "subscription_count": 1}
 
     cats = client.get("/api/categories").json()
     uv_14 = next(i for c in cats if c["name"] == "UV" for i in c["items"] if i["name"] == "14mm")
