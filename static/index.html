@@ -7,7 +7,7 @@
   <title>WoodStock Inventory</title>
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <!-- Initial Setup Screen (shown only if no admin exists yet) -->
@@ -78,8 +78,8 @@
       </div>
       <div id="office-error" class="alert-error hidden"></div>
       <div class="office-choice-list">
-        <button type="button" class="btn btn-primary btn-block" data-office="awka">Awka</button>
-        <button type="button" class="btn btn-secondary btn-block" data-office="onitsha">Onitsha</button>
+        <button type="button" class="btn btn-secondary btn-block" data-office="awka" aria-pressed="false">Awka</button>
+        <button type="button" class="btn btn-secondary btn-block" data-office="onitsha" aria-pressed="false">Onitsha</button>
       </div>
       <button id="office-logout" type="button" class="btn btn-secondary btn-block office-logout">Sign Out</button>
     </div>
@@ -94,12 +94,17 @@
           <span class="topbar-title">WoodStock</span>
           <span id="office-name" class="office-name hidden"></span>
         </div>
-        <div class="topbar-actions">
+        <button id="btn-menu" class="btn btn-secondary btn-sm nav-menu-toggle" type="button" aria-label="Open navigation menu" aria-controls="topbar-actions" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <nav id="topbar-actions" class="topbar-actions" aria-label="Main navigation">
           <button id="btn-activity" class="btn btn-secondary btn-sm" type="button">History</button>
           <button id="btn-settings" class="btn btn-secondary btn-sm" type="button">Settings</button>
           <button id="btn-switch-office" class="btn btn-secondary btn-sm" type="button">Switch Office</button>
           <button id="btn-logout" class="btn btn-secondary btn-sm" type="button">Logout</button>
-        </div>
+        </nav>
       </div>
     </header>
 
@@ -137,6 +142,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

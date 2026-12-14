@@ -265,10 +265,9 @@ async function api(path, options = {}) {
     throw new Error((data && data.detail) || "Session expired. Please sign in.");
   }
   if (!res.ok) {
-    const method = (options.method || "GET").toUpperCase();
     const responseDetail = data && data.detail;
     const detail = (responseDetail && responseDetail.message) || responseDetail || `Request failed (${res.status})`;
-    const error = new Error(`${detail} [${method} ${path}]`);
+    const error = new Error(typeof detail === "string" ? detail : `Request failed (${res.status})`);
     error.status = res.status;
     error.data = data;
     throw error;
@@ -282,6 +281,32 @@ function showView(view) {
   $("office-view").classList.toggle("hidden", view !== "office");
   $("app-view").classList.toggle("hidden", view !== "app");
 }
+
+function setNavigationMenuOpen(open) {
+  $("topbar-actions").classList.toggle("is-open", open);
+  $("btn-menu").setAttribute("aria-expanded", String(open));
+  $("btn-menu").setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+}
+
+$("btn-menu").addEventListener("click", () => {
+  setNavigationMenuOpen($("btn-menu").getAttribute("aria-expanded") !== "true");
+});
+
+$("topbar-actions").addEventListener("click", (event) => {
+  if (event.target instanceof Element && event.target.closest("button")) {
+    setNavigationMenuOpen(false);
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (event.target instanceof Element && !event.target.closest(".topbar")) {
+    setNavigationMenuOpen(false);
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") setNavigationMenuOpen(false);
+});
 
 function openModal(html) {
   $("modal-panel").innerHTML = html;
@@ -832,6 +857,11 @@ function updateOfficeName() {
   const officeName = state.office === "awka" ? "Awka" : "Onitsha";
   $("office-name").textContent = officeName;
   $("office-name").classList.toggle("hidden", !state.office);
+  document.querySelectorAll("[data-office]").forEach((button) => {
+    const selected = button.dataset.office === state.office;
+    button.classList.toggle("office-choice-selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
 }
 
 async function activateOffice(office) {
@@ -842,8 +872,8 @@ async function activateOffice(office) {
       body: JSON.stringify({ office })
     });
     state.office = result.office;
-    await loadCategories();
     updateOfficeName();
+    await loadCategories();
     showView("app");
     maybeStartTutorial();
   } catch (err) {
@@ -903,6 +933,7 @@ $("btn-logout").addEventListener("click", async () => {
 
 $("btn-switch-office").addEventListener("click", () => {
   $("office-error").classList.add("hidden");
+  updateOfficeName();
   showView("office");
 });
 

@@ -87,6 +87,7 @@ def test_login_rate_limiting_and_credentials_change(clean_db: TestClient):
     for _ in range(5):
         r = client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
         assert r.status_code == 401
+        assert r.json()["detail"] == "Invalid username or password."
     r_limited = client.post("/api/auth/login", json={"username": "admin", "password": "pass1234"})
     assert r_limited.status_code == 429
 
