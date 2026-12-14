@@ -41,7 +41,7 @@ const tutorialSteps = [
     title: "Search your inventory",
     description: "Search by category or item name. The tour restores your original search when you finish.",
     surface: "dashboard",
-    selector: "#search-input"
+    selector: "#inventory-query"
   },
   {
     title: "Filter the list",
@@ -349,7 +349,7 @@ function finishTutorial() {
   closeModal();
   state.search = search;
   state.filter = filter;
-  $("search-input").value = search;
+  $("inventory-query").value = search;
   renderDashboard();
 }
 
@@ -390,7 +390,7 @@ function resetTutorialDashboard() {
   if (!state.search && state.filter === "all") return;
   state.search = "";
   state.filter = "all";
-  $("search-input").value = "";
+  $("inventory-query").value = "";
   renderDashboard();
 }
 
@@ -705,7 +705,7 @@ function startTutorial() {
   tutorial.settingsSnapshot = null;
   state.search = "";
   state.filter = "all";
-  $("search-input").value = "";
+  $("inventory-query").value = "";
   renderDashboard();
   createTutorialOverlay();
   goToTutorialStep(0);
@@ -963,7 +963,23 @@ function findItem(itemId) {
   return null;
 }
 
+function clearAutofilledUsernameFromSearch() {
+  const searchInput = $("inventory-query");
+  const username = state.username && state.username.trim().toLowerCase();
+  if (
+    !username ||
+    document.activeElement === searchInput ||
+    searchInput.value.trim().toLowerCase() !== username
+  ) {
+    return false;
+  }
+  searchInput.value = "";
+  state.search = "";
+  return true;
+}
+
 function renderDashboard() {
+  clearAutofilledUsernameFromSearch();
   const allItems = state.categories.flatMap((c) => c.items);
   const lowCount = allItems.filter((i) => i.is_low_stock).length;
 
@@ -1046,9 +1062,13 @@ function renderDashboard() {
     .join("");
 }
 
-$("search-input").addEventListener("input", (e) => {
+$("inventory-query").addEventListener("input", (e) => {
   state.search = e.target.value;
   renderDashboard();
+});
+
+$("inventory-query").addEventListener("blur", () => {
+  if (clearAutofilledUsernameFromSearch()) renderDashboard();
 });
 
 $("stat-low").addEventListener("click", () => {
