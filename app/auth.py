@@ -103,7 +103,10 @@ def get_current_admin(request: Request, db: Session = Depends(get_db)) -> str:
     payload = decode_access_token(token, db)
     if payload.get("role") != "admin" or not payload.get("sub"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session claims.")
-    return str(payload["sub"])
+    admin = db.query(AdminUser).filter(AdminUser.username == str(payload["sub"])).first()
+    if admin is None or payload.get("tv") != admin.token_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked.")
+    return admin.username
 
 
 def get_client_ip(request: Request) -> str:

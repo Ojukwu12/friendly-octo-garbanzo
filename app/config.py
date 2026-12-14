@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     app_timezone: str = "Africa/Lagos"
     cookie_secure: str = "auto"  # "auto", "true", or "false"
     enable_scheduler: bool = True
+    cors_allowed_origins: str = ""
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Return configured cross-origin browser clients."""
+        return [origin.strip().rstrip("/") for origin in self.cors_allowed_origins.split(",") if origin.strip()]
 
     @field_validator("database_url", mode="before")
     @classmethod

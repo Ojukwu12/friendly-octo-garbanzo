@@ -239,6 +239,67 @@ def test_pwa_and_health_endpoints(clean_db: TestClient):
     assert client.get("/static/icon.svg").status_code == 200
 
 
+def test_unknown_pages_and_api_paths_keep_separate_error_responses(clean_db: TestClient):
+    page_error = clean_db.get("/missing-page")
+    assert page_error.status_code == 404
+    assert "url=/" in page_error.text
+    assert "Go to the home page" in page_error.text
+
+    api_error = clean_db.get("/api/missing-endpoint")
+    assert api_error.status_code == 404
+    assert api_error.json() == {"detail": "Not Found"}
+
+
+def test_api_rejects_unknown_browser_origins_without_changing_data(clean_db: TestClient):
+    denied = clean_db.post(
+        "/api/auth/setup",
+        headers={"Origin": "https://untrusted.example"},
+        json={"username": "admin", "password": "pass1234"},
+    )
+    assert denied.status_code == 403
+    assert clean_db.get("/api/auth/status").json()["needs_setup"] is True
+
+    allowed = clean_db.post(
+        "/api/auth/setup",
+        headers={"Origin": "http://testserver"},
+        json={"username": "admin", "password": "pass1234"},
+    )
+    assert allowed.status_code == 200
+
+
+def test_server_error_page_returns_user_to_home(clean_db: TestClient):
+    def raise_error():
+        raise RuntimeError("private server detail")
+
+    app.add_api_route("/_test/server-error", raise_error, methods=["GET"])
+    error_route = app.router.routes[-1]
+    try:
+        response = TestClient(app, raise_server_exceptions=False).get("/_test/server-error")
+    finally:
+        app.router.routes = [route for route in app.router.routes if route is not error_route]
+
+    assert response.status_code == 500
+    assert "url=/" in response.text
+    assert "private server detail" not in response.text
+
+
+def test_stale_admin_token_is_rejected_after_token_version_changes(clean_db: TestClient):
+    from app.auth import COOKIE_NAME
+    from app.database import SessionLocal
+    from app.models import AdminUser
+
+    clean_db.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
+    old_token = clean_db.cookies.get(COOKIE_NAME)
+
+    with SessionLocal() as db:
+        admin = db.query(AdminUser).first()
+        admin.token_version += 1
+        db.commit()
+
+    response = clean_db.get("/api/categories", headers={"Cookie": f"{COOKIE_NAME}={old_token}"})
+    assert response.status_code == 401
+
+
 def test_database_url_normalization():
     from app.config import Settings
 
