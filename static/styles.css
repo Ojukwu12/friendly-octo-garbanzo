@@ -180,6 +180,90 @@ select:focus {
   width: 100%;
 }
 
+.office-choice-list {
+  display: grid;
+  gap: 10px;
+}
+
+.office-logout {
+  margin-top: 12px;
+}
+
+.password-confirmation {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+
+.password-confirmation p {
+  margin: 0 0 10px;
+}
+
+.audit-header {
+  align-items: center;
+}
+
+.audit-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audit-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.audit-table {
+  width: 100%;
+  min-width: 1050px;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.audit-table th,
+.audit-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.audit-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.audit-table tbody tr:nth-child(even) {
+  background: #fcfbf9;
+}
+
+.audit-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.audit-table .audit-empty {
+  padding: 28px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.audit-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 /* App Shell */
 .topbar {
   position: sticky;
@@ -214,6 +298,15 @@ select:focus {
 .topbar-title {
   font-weight: 700;
   font-size: 1.05rem;
+}
+
+.office-name {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .topbar-actions {
@@ -659,6 +752,37 @@ select:focus {
 
 .confirm-actions .btn:disabled {
   cursor: not-allowed;
+}
+
+@media (max-width: 460px) {
+  .topbar-inner {
+    flex-wrap: wrap;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .topbar-actions .btn {
+    flex: 1;
+    padding: 0 6px;
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 899px) {
+  .audit-settings-section {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .modal-panel.audit-panel {
+    width: min(96vw, 1280px);
+    max-width: 1280px;
+    max-height: 92dvh;
+  }
 }
 
 @media (max-width: 380px) {

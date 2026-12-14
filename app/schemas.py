@@ -18,6 +18,38 @@ class AuthStatusResponse(BaseModel):
     needs_setup: bool
     authenticated: bool
     username: str | None = None
+    office: Literal["awka", "onitsha"] | None = None
+
+
+class OfficeSelectionRequest(BaseModel):
+    office: Literal["awka", "onitsha"]
+
+
+class AuditHistoryRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    offset: int = Field(default=0, ge=0)
+
+
+class StockAuditEntryOut(BaseModel):
+    id: int
+    item_id: int
+    item_name: str
+    category_name: str
+    unit: str
+    mode: str
+    delta: int | float
+    previous_qty: int | float
+    new_qty: int | float
+    note: str | None
+    actor: str
+    created_at: datetime
+
+
+class StockAuditPage(BaseModel):
+    items: list[StockAuditEntryOut]
+    total: int
+    offset: int
+    limit: int
 
 
 class LoginRequest(BaseModel):
@@ -81,6 +113,7 @@ class StockUpdateRequest(BaseModel):
     mode: Literal["adjust", "set"]
     amount: Decimal
     note: str | None = Field(default=None, max_length=200)
+    confirmation_password: str | None = Field(default=None, max_length=128)
 
     @field_validator("note", mode="before")
     @classmethod

@@ -1,4 +1,5 @@
 from collections import defaultdict
+from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 import secrets
 import time
@@ -9,8 +10,8 @@ import jwt
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_db
-from app.models import AdminUser, AppConfig
+from app.database import OFFICE_SESSIONMAKERS, get_auth_db
+from app.models import AdminLoginSession, AdminUser, AppConfig, utc_now
 
 COOKIE_NAME = "access_token"
 _cached_jwt_secret: str | None = None
@@ -58,7 +59,13 @@ def reset_cached_jwt_secret() -> None:
     _cached_jwt_secret = None
 
 
-def create_access_token(username: str, token_version: int, db: Session) -> str:
+def create_access_token(
+    username: str,
+    token_version: int,
+    db: Session,
+    login_session_id: str,
+    office: str | None = None,
+) -> str:
     """Create a signed stateless JWT for the super admin."""
     settings = get_settings()
     now = datetime.now(timezone.utc)
@@ -66,10 +73,28 @@ def create_access_token(username: str, token_version: int, db: Session) -> str:
         "sub": username,
         "role": "admin",
         "tv": token_version,
+        "sid": login_session_id,
+        "office": office,
         "iat": now,
         "exp": now + timedelta(hours=settings.jwt_expire_hours),
     }
     return jwt.encode(payload, get_jwt_secret(db), algorithm=settings.jwt_algorithm)
+
+
+def create_login_session(admin: AdminUser, db: Session) -> str:
+    """Create a revocable server-side record for one login."""
+    now = utc_now()
+    session_id = secrets.token_urlsafe(32)
+    db.add(
+        AdminLoginSession(
+            id=session_id,
+            admin_id=admin.id,
+            created_at=now,
+            expires_at=now + timedelta(hours=get_settings().jwt_expire_hours),
+        )
+    )
+    db.commit()
+    return session_id
 
 
 def decode_access_token(token: str, db: Session) -> dict:
@@ -95,7 +120,7 @@ def extract_token_from_request(request: Request) -> str | None:
     return None
 
 
-def get_current_admin(request: Request, db: Session = Depends(get_db)) -> str:
+def get_current_admin(request: Request, db: Session = Depends(get_auth_db)) -> str:
     """Stateless JWT dependency ensuring request comes from the authenticated super admin."""
     token = extract_token_from_request(request)
     if not token:
@@ -106,7 +131,49 @@ def get_current_admin(request: Request, db: Session = Depends(get_db)) -> str:
     admin = db.query(AdminUser).filter(AdminUser.username == str(payload["sub"])).first()
     if admin is None or payload.get("tv") != admin.token_version:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked.")
+    login_session_id = payload.get("sid")
+    login_session = (
+        db.get(AdminLoginSession, login_session_id)
+        if isinstance(login_session_id, str)
+        else None
+    )
+    if login_session is None or login_session.admin_id != admin.id or login_session.revoked_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked.")
+    expires_at = login_session.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has expired.")
+    office = payload.get("office")
+    if office is not None and office not in OFFICE_SESSIONMAKERS:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid office session.")
+    request.state.office = office
+    request.state.session_id = login_session.id
+    request.state.admin_id = admin.id
+    request.state.admin_username = admin.username
     return admin.username
+
+
+def get_office_db(
+    request: Request,
+    auth_db: Session = Depends(get_auth_db),
+    _: str = Depends(get_current_admin),
+) -> Generator[Session, None, None]:
+    """Yield the selected office database session after validating the signed session."""
+    office = getattr(request.state, "office", None)
+    if office not in OFFICE_SESSIONMAKERS:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Select an office before accessing inventory.",
+        )
+    if office == "awka":
+        yield auth_db
+        return
+    db = OFFICE_SESSIONMAKERS[office]()
+    try:
+        yield db
+    finally:
+        db.close()
 
 
 def get_client_ip(request: Request) -> str:
@@ -153,3 +220,18 @@ def should_use_secure_cookie(request: Request) -> bool:
 def get_admin_user(db: Session) -> AdminUser | None:
     """Fetch the single super-admin record if initialized."""
     return db.query(AdminUser).first()
+
+
+def verify_current_admin_password(password: str, db: Session, request: Request) -> AdminUser:
+    """Re-check the current admin password for a sensitive operation."""
+    client_ip = get_client_ip(request)
+    check_rate_limit(client_ip)
+    admin = get_admin_user(db)
+    if admin is None or not verify_password(password, admin.password_hash):
+        record_failed_attempt(client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Password confirmation failed.",
+        )
+    clear_failed_attempts(client_ip)
+    return admin

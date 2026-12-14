@@ -3,12 +3,12 @@ from datetime import datetime
 import logging
 from zoneinfo import ZoneInfo
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.auth import hash_password
 from app.config import get_settings
-from app.database import SessionLocal
-from app.models import AdminUser, Category, Item
+from app.database import OFFICE_SESSIONMAKERS
+from app.models import AdminUser, Category, Item, StockAuditLog, StockMovement
 from app.push import build_and_send_daily_summary, get_or_create_notification_settings, get_vapid_keys
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ INITIAL_WOOD_DATA: list[tuple[str, str, list[str]]] = [
 ]
 
 
-def seed_initial_data(db: Session) -> None:
+def seed_initial_data(db: Session, seed_admin: bool = True) -> None:
     """Seed initial wood categories, notification settings, VAPID keys, and optional env admin."""
     settings = get_settings()
 
@@ -32,7 +32,7 @@ def seed_initial_data(db: Session) -> None:
     get_vapid_keys(db)
 
     # Seed admin user if env password is provided and no admin exists yet
-    if db.query(AdminUser).count() == 0 and settings.admin_password:
+    if seed_admin and db.query(AdminUser).count() == 0 and settings.admin_password:
         admin = AdminUser(
             username=settings.admin_username.strip() or "admin",
             password_hash=hash_password(settings.admin_password),
@@ -59,21 +59,63 @@ def seed_initial_data(db: Session) -> None:
         db.commit()
 
 
+def backfill_stock_audit_history(db: Session) -> None:
+    """Copy currently retained movement history into the durable audit snapshot table."""
+    existing_ids = {
+        row[0]
+        for row in db.query(StockAuditLog.source_movement_id)
+        .filter(StockAuditLog.source_movement_id.is_not(None))
+        .all()
+    }
+    movements = (
+        db.query(StockMovement)
+        .options(joinedload(StockMovement.item).joinedload(Item.category))
+        .order_by(StockMovement.id)
+        .all()
+    )
+    copied = 0
+    for movement in movements:
+        if movement.id in existing_ids:
+            continue
+        db.add(
+            StockAuditLog(
+                source_movement_id=movement.id,
+                item_id=movement.item_id,
+                item_name=movement.item.name,
+                category_name=movement.item.category.name,
+                unit=movement.item.category.unit,
+                mode=movement.mode,
+                delta=movement.delta,
+                previous_qty=movement.previous_qty,
+                new_qty=movement.new_qty,
+                note=movement.note,
+                actor="Legacy (not recorded)",
+                created_at=movement.created_at,
+            )
+        )
+        copied += 1
+    if copied:
+        db.commit()
+        logger.info("Backfilled %s existing stock movements into audit history", copied)
+
+
 async def daily_summary_loop(stop_event: asyncio.Event) -> None:
     """Background loop checking every 45 seconds whether the daily summary is due."""
     while not stop_event.is_set():
-        try:
-            with SessionLocal() as db:
-                prefs = get_or_create_notification_settings(db)
-                if prefs.daily_summary_enabled:
-                    tz = ZoneInfo(prefs.timezone or "Africa/Lagos")
-                    now_local = datetime.now(tz)
-                    current_hhmm = now_local.strftime("%H:%M")
-                    today_str = now_local.strftime("%Y-%m-%d")
-                    if current_hhmm >= prefs.daily_summary_time and prefs.last_daily_summary_date != today_str:
-                        build_and_send_daily_summary(db, force=False)
-        except Exception as exc:
-            logger.exception("Error in daily_summary_loop: %s", exc)
+        for office, session_factory in OFFICE_SESSIONMAKERS.items():
+            try:
+                with session_factory() as db:
+                    prefs = get_or_create_notification_settings(db)
+                    if prefs.daily_summary_enabled:
+                        tz = ZoneInfo(prefs.timezone or "Africa/Lagos")
+                        now_local = datetime.now(tz)
+                        current_hhmm = now_local.strftime("%H:%M")
+                        today_str = now_local.strftime("%Y-%m-%d")
+                        if current_hhmm >= prefs.daily_summary_time and prefs.last_daily_summary_date != today_str:
+                            logger.info("Sending scheduled daily summary for %s", office)
+                            build_and_send_daily_summary(db, force=False)
+            except Exception:
+                logger.exception("Error in daily_summary_loop for %s", office)
 
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=45)

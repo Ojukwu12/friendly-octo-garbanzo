@@ -8,15 +8,18 @@ from py_vapid import Vapid01
 
 _TMP_DB = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _TMP_DB.close()
+_ONITSHA_TMP_DB = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_ONITSHA_TMP_DB.close()
 
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DB.name}"
+os.environ["ONITSHA_DATABASE_URL"] = f"sqlite:///{_ONITSHA_TMP_DB.name}"
 os.environ["ENABLE_SCHEDULER"] = "false"
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["ADMIN_PASSWORD"] = ""
 
 from app.auth import _FAILED_ATTEMPTS, reset_cached_jwt_secret
 from app.config import get_settings
-from app.database import Base, engine
+from app.database import Base, OFFICE_ENGINES
 from app.main import app
 from app.push import _prepare_vapid_private_key, generate_vapid_keypair
 
@@ -27,7 +30,8 @@ def clean_db():
     get_settings.cache_clear()
     reset_cached_jwt_secret()
     _FAILED_ATTEMPTS.clear()
-    Base.metadata.drop_all(bind=engine)
+    for office_engine in OFFICE_ENGINES.values():
+        Base.metadata.drop_all(bind=office_engine)
     with TestClient(app) as client:
         yield client
 
@@ -48,6 +52,12 @@ def test_seeded_wood_categories_and_auth_flow(clean_db: TestClient):
     assert res.status_code == 200
     assert res.json()["authenticated"] is True
     assert res.json()["username"] == "boss"
+    assert client.get("/api/categories").status_code == 409
+
+    selected = client.post("/api/auth/select-office", json={"office": "awka"})
+    assert selected.status_code == 200
+    assert selected.json()["office"] == "awka"
+    assert client.get("/api/auth/status").json()["office"] == "awka"
 
     # Second setup attempt is forbidden
     res2 = client.post("/api/auth/setup", json={"username": "other", "password": "secret123"})
@@ -85,6 +95,7 @@ def test_login_rate_limiting_and_credentials_change(clean_db: TestClient):
     ok = client.post("/api/auth/login", json={"username": "ADMIN", "password": "pass1234"})
     assert ok.status_code == 200
     assert ok.json()["authenticated"] is True
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
 
     # Change password
     chg = client.post(
@@ -93,14 +104,17 @@ def test_login_rate_limiting_and_credentials_change(clean_db: TestClient):
     )
     assert chg.status_code == 200
     assert chg.json()["username"] == "oga"
+    assert chg.json()["office"] == "awka"
 
     client.post("/api/auth/logout")
     assert client.post("/api/auth/login", json={"username": "oga", "password": "newpass99"}).status_code == 200
+    assert client.get("/api/auth/status").json()["office"] is None
 
 
 def test_stock_adjust_set_history_and_extensible_categories(clean_db: TestClient):
     client = clean_db
     client.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
 
     cats = client.get("/api/categories").json()
     mdf_14 = next(i for c in cats if c["name"] == "MDF" for i in c["items"] if i["name"] == "14mm")
@@ -133,7 +147,12 @@ def test_stock_adjust_set_history_and_extensible_categories(clean_db: TestClient
     # Set exact count
     r3 = client.post(
         f"/api/items/{mdf_14['id']}/stock",
-        json={"mode": "set", "amount": 7, "note": "Physical count"},
+        json={
+            "mode": "set",
+            "amount": 7,
+            "note": "Physical count",
+            "confirmation_password": "pass1234",
+        },
     )
     assert r3.status_code == 200
     assert r3.json()["item"]["quantity"] == 7
@@ -156,11 +175,120 @@ def test_stock_adjust_set_history_and_extensible_categories(clean_db: TestClient
     )
     assert item_res.status_code == 201
     assert item_res.json()["quantity"] == 25
+    initial_stock_audit = client.post("/api/audit/stock-movements", json={"password": "pass1234"})
+    assert any(
+        entry["item_name"] == "3 inch" and entry["mode"] == "initial"
+        for entry in initial_stock_audit.json()["items"]
+    )
+
+
+def test_large_stock_reduction_requires_password_and_audit_survives_item_deletion(clean_db: TestClient):
+    client = clean_db
+    client.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
+    categories = client.get("/api/categories").json()
+    item = next(i for category in categories if category["name"] == "MDF" for i in category["items"] if i["name"] == "14mm")
+
+    assert client.post(f"/api/items/{item['id']}/stock", json={"mode": "set", "amount": 100}).status_code == 200
+    assert client.post(f"/api/items/{item['id']}/stock", json={"mode": "adjust", "amount": -39}).status_code == 200
+
+    needs_password = client.post(f"/api/items/{item['id']}/stock", json={"mode": "adjust", "amount": -25})
+    assert needs_password.status_code == 428
+    assert needs_password.json()["detail"]["code"] == "password_confirmation_required"
+    assert client.get("/api/categories").json()[0]["items"][0]["quantity"] == 61
+
+    rejected = client.post(
+        f"/api/items/{item['id']}/stock",
+        json={"mode": "adjust", "amount": -25, "confirmation_password": "wrongpass"},
+    )
+    assert rejected.status_code == 401
+
+    confirmed = client.post(
+        f"/api/items/{item['id']}/stock",
+        json={"mode": "adjust", "amount": -25, "confirmation_password": "pass1234"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["item"]["quantity"] == 36
+
+    wrong_audit_password = client.post("/api/audit/stock-movements", json={"password": "wrongpass"})
+    assert wrong_audit_password.status_code == 401
+    audit = client.post("/api/audit/stock-movements", json={"password": "pass1234"})
+    assert audit.status_code == 200
+    assert audit.json()["total"] == 3
+    assert audit.json()["items"][0]["actor"] == "admin"
+    assert audit.json()["items"][0]["previous_qty"] == 61
+    assert audit.json()["items"][0]["new_qty"] == 36
+
+    assert client.delete(f"/api/items/{item['id']}").status_code == 200
+    audit_after_delete = client.post("/api/audit/stock-movements", json={"password": "pass1234"})
+    assert audit_after_delete.status_code == 200
+    assert audit_after_delete.json()["total"] == 3
+    assert audit_after_delete.json()["items"][0]["item_name"] == "14mm"
+
+
+def test_fourth_distinct_reduction_prompts_and_login_restarts_count(clean_db: TestClient):
+    client = clean_db
+    client.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
+    categories = client.get("/api/categories").json()
+    item_ids = [item["id"] for category in categories for item in category["items"]][:5]
+
+    for item_id in item_ids:
+        assert client.post(f"/api/items/{item_id}/stock", json={"mode": "set", "amount": 100}).status_code == 200
+    for item_id in item_ids[:3]:
+        assert client.post(f"/api/items/{item_id}/stock", json={"mode": "adjust", "amount": -1}).status_code == 200
+
+    fourth = client.post(f"/api/items/{item_ids[3]}/stock", json={"mode": "adjust", "amount": -1})
+    assert fourth.status_code == 428
+
+    confirmed = client.post(
+        f"/api/items/{item_ids[3]}/stock",
+        json={"mode": "adjust", "amount": -1, "confirmation_password": "pass1234"},
+    )
+    assert confirmed.status_code == 200
+
+    for item_id in item_ids[:3]:
+        assert client.post(f"/api/items/{item_id}/stock", json={"mode": "adjust", "amount": -1}).status_code == 200
+    fourth_again = client.post(f"/api/items/{item_ids[4]}/stock", json={"mode": "adjust", "amount": -1})
+    assert fourth_again.status_code == 428
+
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "pass1234"}).status_code == 200
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
+    new_session_reduction = client.post(
+        f"/api/items/{item_ids[4]}/stock",
+        json={"mode": "adjust", "amount": -1},
+    )
+    assert new_session_reduction.status_code == 200
+
+
+def test_existing_movement_history_backfills_into_audit_log_once(clean_db: TestClient):
+    from app.database import OFFICE_SESSIONMAKERS
+    from app.models import StockAuditLog
+    from app.seed import backfill_stock_audit_history
+
+    client = clean_db
+    client.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
+    categories = client.get("/api/categories").json()
+    item = next(i for category in categories if category["name"] == "MDF" for i in category["items"] if i["name"] == "14mm")
+    assert client.post(f"/api/items/{item['id']}/stock", json={"mode": "set", "amount": 10}).status_code == 200
+
+    with OFFICE_SESSIONMAKERS["awka"]() as db:
+        db.query(StockAuditLog).delete()
+        db.commit()
+        backfill_stock_audit_history(db)
+        backfill_stock_audit_history(db)
+        assert db.query(StockAuditLog).count() == 1
+
+    audit = client.post("/api/audit/stock-movements", json={"password": "pass1234"})
+    assert audit.json()["items"][0]["actor"] == "Legacy (not recorded)"
 
 
 def test_push_notification_toggles_and_delivery(clean_db: TestClient):
     client = clean_db
     client.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
 
     no_devices = client.post("/api/push/test")
     assert no_devices.json() == {"sent": 0, "subscription_count": 0}
@@ -267,7 +395,56 @@ def test_api_rejects_unknown_browser_origins_without_changing_data(clean_db: Tes
     assert allowed.status_code == 200
 
 
+def test_office_inventory_is_isolated_and_catalog_matches(clean_db: TestClient):
+    client = clean_db
+    client.post("/api/auth/setup", json={"username": "admin", "password": "pass1234"})
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
+
+    awka_categories = client.get("/api/categories").json()
+    awka_item = next(
+        item
+        for category in awka_categories
+        if category["name"] == "MDF"
+        for item in category["items"]
+        if item["name"] == "14mm"
+    )
+    client.post(f"/api/items/{awka_item['id']}/stock", json={"mode": "set", "amount": 12})
+
+    assert client.post("/api/auth/select-office", json={"office": "onitsha"}).status_code == 200
+    onitsha_categories = client.get("/api/categories").json()
+    onitsha_item = next(
+        item
+        for category in onitsha_categories
+        if category["name"] == "MDF"
+        for item in category["items"]
+        if item["name"] == "14mm"
+    )
+    assert onitsha_item["quantity"] == 0
+    assert [(category["name"], [item["name"] for item in category["items"]]) for category in awka_categories] == [
+        (category["name"], [item["name"] for item in category["items"]])
+        for category in onitsha_categories
+    ]
+    client.post(f"/api/items/{onitsha_item['id']}/stock", json={"mode": "set", "amount": 5})
+    onitsha_audit = client.post("/api/audit/stock-movements", json={"password": "pass1234"})
+    assert onitsha_audit.json()["total"] == 1
+
+    assert client.post("/api/auth/select-office", json={"office": "awka"}).status_code == 200
+    awka_audit = client.post("/api/audit/stock-movements", json={"password": "pass1234"})
+    assert awka_audit.json()["total"] == 1
+    categories = client.get("/api/categories").json()
+    awka_item_again = next(
+        item
+        for category in categories
+        if category["name"] == "MDF"
+        for item in category["items"]
+        if item["name"] == "14mm"
+    )
+    assert awka_item_again["quantity"] == 12
+
+
 def test_server_error_page_returns_user_to_home(clean_db: TestClient):
+    assert clean_db.get("/health").status_code == 200
+
     def raise_error():
         raise RuntimeError("private server detail")
 
@@ -293,6 +470,7 @@ def test_stale_admin_token_is_rejected_after_token_version_changes(clean_db: Tes
 
     with SessionLocal() as db:
         admin = db.query(AdminUser).first()
+        assert admin is not None
         admin.token_version += 1
         db.commit()
 
@@ -303,14 +481,19 @@ def test_stale_admin_token_is_rejected_after_token_version_changes(clean_db: Tes
 def test_database_url_normalization():
     from app.config import Settings
 
-    assert Settings(database_url="postgres://u:p@host:5432/db").database_url == "postgresql+psycopg://u:p@host:5432/db"
-    assert Settings(database_url=' "postgresql://u:p@host:5432/db" ').database_url == "postgresql+psycopg://u:p@host:5432/db"
-    assert Settings(database_url="DATABASE_URL=postgresql://u:p@host:5432/db").database_url == "postgresql+psycopg://u:p@host:5432/db"
+    onitsha_url = "sqlite:///onitsha.db"
+    assert Settings(database_url="postgres://u:p@host:5432/db", onitsha_database_url=onitsha_url).database_url == "postgresql+psycopg://u:p@host:5432/db"
+    assert Settings(database_url=' "postgresql://u:p@host:5432/db" ', onitsha_database_url=onitsha_url).database_url == "postgresql+psycopg://u:p@host:5432/db"
+    assert Settings(database_url="DATABASE_URL=postgresql://u:p@host:5432/db", onitsha_database_url=onitsha_url).database_url == "postgresql+psycopg://u:p@host:5432/db"
+    assert Settings(database_url="sqlite:///awka.db", onitsha_database_url="postgres://u:p@host:5432/db").onitsha_database_url == "postgresql+psycopg://u:p@host:5432/db"
+
+    with pytest.raises(ValueError, match="must use separate databases"):
+        Settings(database_url="sqlite:///same.db", onitsha_database_url="sqlite:///same.db")
 
     with pytest.raises(ValueError, match="unresolved Railway reference"):
-        Settings(database_url="${{Postgres.DATABASE_URL}}")
+        Settings(database_url="${{Postgres.DATABASE_URL}}", onitsha_database_url=onitsha_url)
 
     with pytest.raises(ValueError, match="DATABASE_URL is empty"):
-        Settings(database_url="   ")
+        Settings(database_url="   ", onitsha_database_url=onitsha_url)
 
 

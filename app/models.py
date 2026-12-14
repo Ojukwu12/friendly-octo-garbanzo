@@ -35,6 +35,31 @@ class AdminUser(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
 
+class AdminLoginSession(Base):
+    """Server-side login session used for revocation and per-session safeguards."""
+
+    __tablename__ = "admin_login_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    admin_id: Mapped[int] = mapped_column(ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SessionReducedItem(Base):
+    """Distinct inventory items reduced during one authenticated login session."""
+
+    __tablename__ = "session_reduced_items"
+
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("admin_login_sessions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    office: Mapped[str] = mapped_column(String(16), primary_key=True)
+    item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
 class Category(Base):
     """Inventory category such as MDF, Bintangore, Nails, or Wood Paint."""
 
@@ -89,6 +114,26 @@ class StockMovement(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
 
     item: Mapped[Item] = relationship(back_populates="movements")
+
+
+class StockAuditLog(Base):
+    """Durable stock-change snapshot that remains after inventory records are deleted."""
+
+    __tablename__ = "stock_audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_movement_id: Mapped[int | None] = mapped_column(Integer, unique=True, nullable=True)
+    item_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    item_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    category_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    delta: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    previous_qty: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    new_qty: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    actor: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
 
 
 class PushSubscription(Base):

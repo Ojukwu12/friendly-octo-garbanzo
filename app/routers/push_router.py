@@ -1,8 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_admin
-from app.database import get_db
+from app.auth import get_current_admin, get_office_db
 from app.models import PushSubscription
 from app.push import (
     build_and_send_daily_summary,
@@ -34,14 +33,14 @@ def _serialize_settings(db: Session) -> NotificationSettingsOut:
 
 
 @router.get("/vapid-public-key")
-def get_public_key(db: Session = Depends(get_db)) -> dict:
+def get_public_key(db: Session = Depends(get_office_db)) -> dict:
     """Return the VAPID public key needed by browser PushManager."""
     public_key, _, _ = get_vapid_keys(db)
     return {"publicKey": public_key}
 
 
 @router.get("/settings", response_model=NotificationSettingsOut)
-def get_settings_endpoint(db: Session = Depends(get_db)) -> NotificationSettingsOut:
+def get_settings_endpoint(db: Session = Depends(get_office_db)) -> NotificationSettingsOut:
     """Fetch current notification toggles and subscription count."""
     return _serialize_settings(db)
 
@@ -49,7 +48,7 @@ def get_settings_endpoint(db: Session = Depends(get_db)) -> NotificationSettings
 @router.patch("/settings", response_model=NotificationSettingsOut)
 def update_settings_endpoint(
     body: NotificationSettingsUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_office_db),
 ) -> NotificationSettingsOut:
     """Enable/disable individual notification types or change daily summary time."""
     prefs = get_or_create_notification_settings(db)
@@ -69,7 +68,7 @@ def update_settings_endpoint(
 def subscribe(
     body: PushSubscribeRequest,
     request: Request,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_office_db),
 ) -> dict:
     """Save or update a browser Web Push subscription."""
     existing = db.query(PushSubscription).filter(PushSubscription.endpoint == body.endpoint).first()
@@ -92,7 +91,7 @@ def subscribe(
 
 
 @router.post("/unsubscribe")
-def unsubscribe(body: PushUnsubscribeRequest, db: Session = Depends(get_db)) -> dict:
+def unsubscribe(body: PushUnsubscribeRequest, db: Session = Depends(get_office_db)) -> dict:
     """Remove a Web Push subscription."""
     db.query(PushSubscription).filter(PushSubscription.endpoint == body.endpoint).delete()
     db.commit()
@@ -100,7 +99,7 @@ def unsubscribe(body: PushUnsubscribeRequest, db: Session = Depends(get_db)) -> 
 
 
 @router.post("/test")
-def send_test_notification(db: Session = Depends(get_db)) -> dict:
+def send_test_notification(db: Session = Depends(get_office_db)) -> dict:
     """Send a test Web Push notification to all subscribed devices."""
     subscription_count = db.query(PushSubscription).count()
     sent = send_push_to_all(
@@ -113,6 +112,6 @@ def send_test_notification(db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/daily-summary-now")
-def send_daily_summary_now(db: Session = Depends(get_db)) -> dict:
+def send_daily_summary_now(db: Session = Depends(get_office_db)) -> dict:
     """Manually trigger the daily summary push notification."""
     return build_and_send_daily_summary(db, force=True)

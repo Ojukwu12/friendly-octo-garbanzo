@@ -3,6 +3,7 @@ const state = {
   search: "",
   filter: "all", // "all" | "low" | categoryId
   username: null,
+  office: null,
   pushSettings: null
 };
 
@@ -265,8 +266,12 @@ async function api(path, options = {}) {
   }
   if (!res.ok) {
     const method = (options.method || "GET").toUpperCase();
-    const detail = (data && data.detail) || `Request failed (${res.status})`;
-    throw new Error(`${detail} [${method} ${path}]`);
+    const responseDetail = data && data.detail;
+    const detail = (responseDetail && responseDetail.message) || responseDetail || `Request failed (${res.status})`;
+    const error = new Error(`${detail} [${method} ${path}]`);
+    error.status = res.status;
+    error.data = data;
+    throw error;
   }
   return data;
 }
@@ -274,6 +279,7 @@ async function api(path, options = {}) {
 function showView(view) {
   $("setup-view").classList.toggle("hidden", view !== "setup");
   $("login-view").classList.toggle("hidden", view !== "login");
+  $("office-view").classList.toggle("hidden", view !== "office");
   $("app-view").classList.toggle("hidden", view !== "app");
 }
 
@@ -285,6 +291,7 @@ function openModal(html) {
 function closeModal() {
   $("modal-backdrop").classList.add("hidden");
   $("modal-panel").innerHTML = "";
+  $("modal-panel").classList.remove("audit-panel");
 }
 
 function hasCompletedTutorial() {
@@ -810,9 +817,40 @@ async function initAuth() {
     return;
   }
   state.username = status.username;
+  state.office = status.office;
+  if (!state.office) {
+    showView("office");
+    return;
+  }
+  updateOfficeName();
   showView("app");
   await loadCategories();
   maybeStartTutorial();
+}
+
+function updateOfficeName() {
+  const officeName = state.office === "awka" ? "Awka" : "Onitsha";
+  $("office-name").textContent = officeName;
+  $("office-name").classList.toggle("hidden", !state.office);
+}
+
+async function activateOffice(office) {
+  $("office-error").classList.add("hidden");
+  try {
+    const result = await api("/api/auth/select-office", {
+      method: "POST",
+      body: JSON.stringify({ office })
+    });
+    state.office = result.office;
+    await loadCategories();
+    updateOfficeName();
+    showView("app");
+    maybeStartTutorial();
+  } catch (err) {
+    showView("office");
+    $("office-error").textContent = err.message;
+    $("office-error").classList.remove("hidden");
+  }
 }
 
 $("setup-form").addEventListener("submit", async (e) => {
@@ -827,10 +865,8 @@ $("setup-form").addEventListener("submit", async (e) => {
       })
     });
     state.username = res.username;
-    showView("app");
-    await loadCategories();
+    showView("office");
     showToast("Admin account created");
-    maybeStartTutorial();
   } catch (err) {
     $("setup-error").textContent = err.message;
     $("setup-error").classList.remove("hidden");
@@ -850,9 +886,7 @@ $("login-form").addEventListener("submit", async (e) => {
     });
     $("login-password").value = "";
     state.username = res.username;
-    showView("app");
-    await loadCategories();
-    maybeStartTutorial();
+    showView("office");
   } catch (err) {
     $("login-error").textContent = err.message;
     $("login-error").classList.remove("hidden");
@@ -861,7 +895,27 @@ $("login-form").addEventListener("submit", async (e) => {
 
 $("btn-logout").addEventListener("click", async () => {
   await api("/api/auth/logout", { method: "POST" });
+  state.username = null;
+  state.office = null;
+  updateOfficeName();
   showView("login");
+});
+
+$("btn-switch-office").addEventListener("click", () => {
+  $("office-error").classList.add("hidden");
+  showView("office");
+});
+
+$("office-logout").addEventListener("click", async () => {
+  await api("/api/auth/logout", { method: "POST" });
+  state.username = null;
+  state.office = null;
+  updateOfficeName();
+  showView("login");
+});
+
+document.querySelectorAll("[data-office]").forEach((button) => {
+  button.addEventListener("click", () => activateOffice(button.dataset.office));
 });
 
 /* ---------------- Inventory Rendering ---------------- */
@@ -1102,6 +1156,13 @@ async function openItemModal(itemId) {
     </div>
 
     <div id="stock-error" class="alert-error hidden"></div>
+    <div id="stock-confirmation" class="password-confirmation hidden">
+      <p class="modal-sub" id="stock-confirmation-message"></p>
+      <div class="field">
+        <label for="stock-confirmation-password">Confirm with your login password</label>
+        <input id="stock-confirmation-password" type="password" autocomplete="current-password" />
+      </div>
+    </div>
 
     <form id="stock-form">
       <div class="dir-toggle" id="stock-direction-controls">
@@ -1205,18 +1266,32 @@ async function openItemModal(itemId) {
     try {
       const raw = parseFloat($("adj-amount").value);
       if (isNaN(raw) || raw <= 0) throw new Error("Please enter a quantity greater than 0.");
+      const confirmationPassword = $("stock-confirmation-password").value;
       await api(`/api/items/${item.id}/stock`, {
         method: "POST",
         body: JSON.stringify({
           mode: "adjust",
           amount: direction * raw,
-          note: $("stock-note").value.trim() || null
+          note: $("stock-note").value.trim() || null,
+          confirmation_password: confirmationPassword || null
         })
       });
       await loadCategories();
       closeModal();
       showToast(`${cat.name} ${item.name} updated`);
     } catch (err) {
+      if (
+        err.status === 428 &&
+        err.data &&
+        err.data.detail &&
+        err.data.detail.code === "password_confirmation_required"
+      ) {
+        $("stock-confirmation-message").textContent = err.data.detail.message;
+        $("stock-confirmation").classList.remove("hidden");
+        $("stock-confirmation-password").focus();
+        return;
+      }
+      if ($("stock-confirmation-password")) $("stock-confirmation-password").value = "";
       $("stock-error").textContent = err.message;
       $("stock-error").classList.remove("hidden");
     }
@@ -1436,6 +1511,128 @@ async function savePushSubscription(subscription) {
   });
 }
 
+const AUDIT_PAGE_SIZE = 100;
+
+function formatAuditTimestamp(value) {
+  return new Date(value).toLocaleString("en-NG", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+}
+
+async function openAuditPasswordGate(errorMessage = "") {
+  openModal(`
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">Protected Stock Audit</h2>
+        <p class="modal-sub">Enter your login password to view ${state.office === "awka" ? "Awka" : "Onitsha"} stock records.</p>
+      </div>
+      <button class="close-btn" id="m-close" type="button">✕</button>
+    </div>
+    <div id="audit-password-error" class="alert-error ${errorMessage ? "" : "hidden"}">${escapeHtml(errorMessage)}</div>
+    <form id="audit-password-form">
+      <div class="field">
+        <label for="audit-password">Login password</label>
+        <input id="audit-password" type="password" autocomplete="current-password" required />
+      </div>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-secondary" id="audit-password-back">Back to Settings</button>
+        <button type="submit" class="btn btn-primary">View Audit</button>
+      </div>
+    </form>
+  `);
+  $("m-close").addEventListener("click", closeModal);
+  $("audit-password-back").addEventListener("click", () => $("btn-settings").click());
+  $("audit-password-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = $("audit-password").value;
+    try {
+      await loadAuditPage(0, password);
+    } catch (err) {
+      $("audit-password-error").textContent = err.message;
+      $("audit-password-error").classList.remove("hidden");
+      $("audit-password").value = "";
+      $("audit-password").focus();
+    }
+  });
+}
+
+async function loadAuditPage(offset, password) {
+  const page = await api("/api/audit/stock-movements", {
+    method: "POST",
+    body: JSON.stringify({ password, offset })
+  });
+  const rows = page.items.map((row) => {
+    const deltaClass = row.delta < 0 ? "delta-neg" : "delta-pos";
+    const delta = row.delta > 0 ? `+${row.delta}` : row.delta;
+    return `
+      <tr>
+        <td>${escapeHtml(formatAuditTimestamp(row.created_at))}</td>
+        <td>${escapeHtml(row.category_name)}</td>
+        <td>${escapeHtml(row.item_name)}</td>
+        <td>${escapeHtml(row.mode)}</td>
+        <td>${row.previous_qty}</td>
+        <td class="${deltaClass}">${delta}</td>
+        <td>${row.new_qty}</td>
+        <td>${escapeHtml(row.unit)}</td>
+        <td>${escapeHtml(row.note || "")}</td>
+        <td>${escapeHtml(row.actor)}</td>
+      </tr>
+    `;
+  }).join("");
+  const firstRecord = page.total === 0 ? 0 : page.offset + 1;
+  const lastRecord = Math.min(page.offset + page.limit, page.total);
+
+  openModal(`
+    <div class="modal-header audit-header">
+      <div>
+        <h2 class="modal-title">${state.office === "awka" ? "Awka" : "Onitsha"} Stock Audit</h2>
+        <p class="modal-sub">Detailed stock movement history · ${page.total} record(s)</p>
+      </div>
+      <div class="audit-header-actions">
+        <button class="btn btn-secondary btn-sm" id="btn-audit-back" type="button">← Back to Settings</button>
+        <button class="close-btn" id="m-close" type="button">✕</button>
+      </div>
+    </div>
+    <div class="audit-table-wrap">
+      <table class="audit-table">
+        <thead>
+          <tr>
+            <th>Date & time</th><th>Category</th><th>Item</th><th>Mode</th>
+            <th>Previous</th><th>Change</th><th>New stock</th><th>Unit</th>
+            <th>Note</th><th>Recorded by</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows || `<tr><td class="audit-empty" colspan="10">No stock changes recorded for this office yet.</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+    <div class="audit-pagination">
+      <span>Showing ${firstRecord}–${lastRecord} of ${page.total}</span>
+      <div class="confirm-actions">
+        <button class="btn btn-secondary btn-sm" id="btn-audit-previous" type="button" ${page.offset === 0 ? "disabled" : ""}>Previous</button>
+        <button class="btn btn-secondary btn-sm" id="btn-audit-next" type="button" ${page.offset + page.limit >= page.total ? "disabled" : ""}>Next</button>
+      </div>
+    </div>
+  `);
+  $("modal-panel").classList.add("audit-panel");
+  $("m-close").addEventListener("click", closeModal);
+  $("btn-audit-back").addEventListener("click", () => $("btn-settings").click());
+  $("btn-audit-previous").addEventListener("click", () => {
+    loadAuditPage(Math.max(0, page.offset - page.limit), password)
+      .catch((err) => showToast(`Could not load audit records: ${err.message}`));
+  });
+  $("btn-audit-next").addEventListener("click", () => {
+    loadAuditPage(page.offset + page.limit, password)
+      .catch((err) => showToast(`Could not load audit records: ${err.message}`));
+  });
+}
+
 $("btn-settings").addEventListener("click", async () => {
   openModal(`<div style="padding:20px;text-align:center;">Loading settings...</div>`);
   try {
@@ -1526,6 +1723,12 @@ $("btn-settings").addEventListener("click", async () => {
         </div>
       </div>
 
+      <div class="section-divider audit-settings-section">
+        <strong>Stock Audit History</strong>
+        <p class="modal-sub" style="margin-top:4px;">Review detailed stock changes for this office. Password confirmation is required.</p>
+        <button type="button" class="btn btn-secondary btn-sm audit-settings-entry" id="btn-audit-history" style="margin-top:8px;">View Stock Audit</button>
+      </div>
+
       <div class="section-divider">
         <strong>Manage Categories</strong>
         <p class="modal-sub" style="margin-top:4px;">Hold a category title on the dashboard to delete it.</p>
@@ -1564,6 +1767,7 @@ $("btn-settings").addEventListener("click", async () => {
 
     $("m-close").addEventListener("click", closeModal);
     $("btn-replay-tutorial").addEventListener("click", startTutorial);
+    $("btn-audit-history").addEventListener("click", () => openAuditPasswordGate());
 
     const saveToggles = async () => {
       await api("/api/push/settings", {

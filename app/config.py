@@ -2,7 +2,7 @@ from functools import lru_cache
 import os
 from urllib.parse import quote_plus
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     app_name: str = "WoodStock Inventory"
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/inventory"
+    onitsha_database_url: str = ""
 
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
@@ -68,6 +69,29 @@ class Settings(BaseSettings):
         if cleaned.startswith("postgresql://") and "+psycopg" not in cleaned:
             return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
         return cleaned
+
+    @field_validator("onitsha_database_url", mode="before")
+    @classmethod
+    def normalize_onitsha_database_url(cls, value: str) -> str:
+        """Normalize the separately configured Onitsha database URL."""
+        cleaned = (value or "").strip().strip('"').strip("'").strip()
+        if not cleaned:
+            raise ValueError("ONITSHA_DATABASE_URL must point to a separate Onitsha database.")
+        if "${{" in cleaned:
+            raise ValueError("ONITSHA_DATABASE_URL contains an unresolved Railway reference.")
+        if cleaned.startswith("postgres://"):
+            return "postgresql+psycopg://" + cleaned[len("postgres://") :]
+        if cleaned.startswith("postgresql://") and "+psycopg" not in cleaned:
+            return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_separate_office_databases(self) -> "Settings":
+        if not self.onitsha_database_url:
+            raise ValueError("ONITSHA_DATABASE_URL must point to a separate Onitsha database.")
+        if self.database_url == self.onitsha_database_url:
+            raise ValueError("DATABASE_URL and ONITSHA_DATABASE_URL must use separate databases.")
+        return self
 
 
 @lru_cache

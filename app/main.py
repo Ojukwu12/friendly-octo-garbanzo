@@ -4,18 +4,19 @@ import logging
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.database import Base, SessionLocal, engine
+from app.database import Base, OFFICE_ENGINES, OFFICE_SESSIONMAKERS
+from app.routers.audit_router import router as audit_router
 from app.routers.auth_router import router as auth_router
 from app.routers.inventory_router import router as inventory_router
 from app.routers.push_router import router as push_router
-from app.seed import daily_summary_loop, seed_initial_data
+from app.seed import backfill_stock_audit_history, daily_summary_loop, seed_initial_data
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -26,9 +27,11 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     """Initialize schema, seed data, and run daily summary background loop."""
     settings = get_settings()
-    Base.metadata.create_all(bind=engine)
-    with SessionLocal() as db:
-        seed_initial_data(db)
+    for office, office_engine in OFFICE_ENGINES.items():
+        Base.metadata.create_all(bind=office_engine)
+        with OFFICE_SESSIONMAKERS[office]() as db:
+            seed_initial_data(db, seed_admin=office == "awka")
+            backfill_stock_audit_history(db)
 
     stop_event = asyncio.Event()
     scheduler_task = None
@@ -57,6 +60,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(audit_router)
 app.include_router(inventory_router)
 app.include_router(push_router)
 
